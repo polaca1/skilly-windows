@@ -1,0 +1,29 @@
+<Window x:Class="SkillyWindows.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Skilly Windows" MinWidth="860" MinHeight="620" WindowStartupLocation="CenterScreen">
+ <Grid Margin="26">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Grid Margin="0,0,0,20">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <StackPanel><StackPanel Orientation="Horizontal"><Border Background="#E4EAFF" CornerRadius="10" Width="42" Height="42" Margin="0,0,12,0"><TextBlock Text="S" FontSize="25" Foreground="{StaticResource Accent}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel><TextBlock Text="Skilly" FontSize="25" FontWeight="SemiBold"/><TextBlock Text="Tu asistente para trabajar en Windows" Style="{StaticResource Caption}"/></StackPanel></StackPanel></StackPanel>
+   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="StopButton" Content="■  Parar todo" Margin="0,0,10,0"/><Button x:Name="ExitButton" Content="Cerrar Skilly por completo" Style="{StaticResource Danger}"/></StackPanel>
+  </Grid>
+  <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="20"/><ColumnDefinition Width="330"/></Grid.ColumnDefinitions>
+   <Border Style="{StaticResource Card}">
+    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid Margin="0,0,0,14"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="Conversación" FontSize="20" FontWeight="SemiBold"/><Border Grid.Column="1" CornerRadius="12" Background="#EDF2FF" Padding="10,5"><TextBlock x:Name="SessionBadge" Text="En pausa" FontSize="12" Foreground="{StaticResource Accent}"/></Border></Grid>
+     <TextBlock x:Name="StatusText" MaxHeight="90" Grid.Row="1" Text="Elige una clave y un monitor. La pantalla se comparte al iniciar la sesión." Foreground="{StaticResource Muted}" Margin="0,0,0,14"/>
+     <TextBox x:Name="Conversation" Grid.Row="2" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" BorderThickness="0" Background="#F8FAFD" Padding="16" FontSize="15"/>
+     <CheckBox x:Name="DetailsCheck" Grid.Row="3" Content="Mostrar acciones y diagnóstico" Foreground="{StaticResource Muted}" Margin="0,12,0,14"/>
+     <StackPanel Grid.Row="4"><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions><Button x:Name="MarkButton" Content="Marcar respuesta incorrecta"/><Button x:Name="ExportButton" Grid.Column="2" Content="Exportar conversación"/></Grid><Button x:Name="LogsButton" Content="Abrir carpeta de registros" HorizontalAlignment="Left" BorderThickness="0" Padding="0,10" Foreground="{StaticResource Muted}"/><TextBlock Text="Los registros se guardan en tu equipo. Expórtalos y compártelos en el chat para analizar los fallos." Style="{StaticResource Caption}"/></StackPanel>
+    </Grid>
+   </Border>
+   <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel><TextBlock Text="Conexión" Style="{StaticResource Heading}"/><TextBlock Text="CLAVE DE GEMINI" Style="{StaticResource Caption}" Margin="0,0,0,7"/><ComboBox x:Name="KeySelect"/><TextBlock x:Name="KeyState" Style="{StaticResource Caption}" Margin="0,8,0,10"/><TextBlock Text="Si falla la clave elegida, Skilly intenta la siguiente automáticamente." Style="{StaticResource Caption}"/><Button x:Name="SettingsButton" Content="Administrar claves y ajustes" Margin="0,14,0,0"/></StackPanel></Border>
+     <Border Style="{StaticResource Card}" Margin="0,0,0,14"><StackPanel><TextBlock Text="Pantalla compartida" Style="{StaticResource Heading}"/><ComboBox x:Name="MonitorSelect"/><TextBlock Text="Se comparte automáticamente durante la sesión, también en silencio." Style="{StaticResource Caption}" Margin="0,8,0,12"/><Border Background="#F0F3F8" CornerRadius="8"><Image x:Name="Preview" Height="142" Stretch="Uniform"/></Border><TextBlock x:Name="CaptureState" Text="Se activa con la sesión" Style="{StaticResource Caption}" Margin="0,8,0,8"/><Button x:Name="RestartButton" Content="Recuperar captura" Padding="10,7"/></StackPanel></Border>
+     <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="Cómo puede ayudarte" Style="{StaticResource Heading}"/><ComboBox x:Name="ModeSelect"/><TextBlock Text="Puedes elegirlo aquí o pedirlo por voz: «solo señala», «haz clic» o «escribe esto»." Style="{StaticResource Caption}" Margin="0,8,0,0"/><Button x:Name="PointerButton" Content="Probar puntero" Margin="0,12,0,0"/></StackPanel></Border>
+    </StackPanel>
+   </ScrollViewer>
+  </Grid>
+  <Grid Grid.Row="2" Margin="0,18,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="ShortcutText" Text="Ctrl+Alt+Espacio · iniciar / parar     Ctrl+Alt+Esc · parar todo" Style="{StaticResource Caption}" VerticalAlignment="Center"/><Button x:Name="HideButton" Grid.Column="1" Content="Ocultar en bandeja" Margin="10,0"/><Button x:Name="StartButton" Grid.Column="2" Content="▶  Iniciar conversación" Style="{StaticResource Primary}" MinWidth="205"/></Grid>
+ </Grid>
+</Window>

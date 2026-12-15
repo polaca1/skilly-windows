@@ -1,6 +1,11 @@
 using System.Runtime.InteropServices;
 namespace SkillyWindows;
 internal static class Native {
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(nint hwnd,System.Text.StringBuilder text,int count);
+ internal static string ForegroundTitle(){var text=new System.Text.StringBuilder(512);GetWindowText(GetForegroundWindow(),text,text.Capacity);return text.ToString();}
+ internal static int WheelDelta(string direction,int steps){if(steps<1||steps>8||direction is not ("up" or "down"))throw new ArgumentException("Desplazamiento inválido: up/down, 1..8 pasos");return (direction=="up"?1:-1)*120*steps;}
+ internal static void Scroll(string direction,int steps){var input=new Input{type=0,value=new InputUnion{mouse=new MouseInput{flags=0x800,data=unchecked((uint)WheelDelta(direction,steps))}}};if(SendInput(1,new[]{input},Marshal.SizeOf<Input>())!=1)throw new InvalidOperationException("Windows no permitió el desplazamiento");}
+
  [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
  [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(nint hwnd,out uint process);
  [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);

@@ -9,17 +9,23 @@ namespace SkillyWindows;
 internal sealed class Capture : IDisposable {
  readonly CaptureHealth health=new();readonly object gate=new();CancellationTokenSource? active;
  readonly System.Threading.Timer watchdog;System.Drawing.Rectangle bounds;string? displayName;
- int generation;volatile bool sending,disposed;bool configured;DateTime lastDiagnostic;
+ int generation;volatile bool sending,disposed;bool configured;DateTime lastDiagnostic;TaskCompletionSource<byte[]>? snapshot;
  public event Action<byte[]>? Image;public event Action<string>? Error;public event Action<string>? Diagnostic;
- public bool Sending {get=>sending;set{if(value==sending)return;sending=value;health.Request(value,DateTimeOffset.UtcNow);Diagnostic?.Invoke(value?"Captura solicitada: voz o vista previa local":"Captura pausada: sin voz");}}
+ public bool Sending {get=>sending;set{if(value==sending)return;sending=value;health.Request(value,DateTimeOffset.UtcNow);Diagnostic?.Invoke(value?"Captura iniciada con la sesión":"Captura de sesión detenida");}}
  public Capture(){watchdog=new(_=>CheckHealth(),null,1000,1000);}
  [ComImport, Guid("3628e81b-3cac-4c60-b7f4-23ce0e0c3356"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
  interface IItemInterop {void CreateForWindow(nint hwnd,ref Guid iid,out nint result);void CreateForMonitor(nint monitor,ref Guid iid,out nint result);}
  [DllImport("user32.dll")] static extern nint MonitorFromPoint(System.Drawing.Point point,uint flags);
  public Task Start(nint hwnd,System.Drawing.Rectangle rectangle,string? name=null){
  if(!GraphicsCaptureSession.IsSupported())throw new NotSupportedException("Captura no compatible con este Windows.");
- lock(gate){if(disposed)throw new ObjectDisposedException(nameof(Capture));bounds=rectangle;displayName=name;configured=true;health.Reset();health.Request(sending,DateTimeOffset.UtcNow);RestartLocked();}return Task.CompletedTask;
+ lock(gate){if(disposed)throw new ObjectDisposedException(nameof(Capture));snapshot?.TrySetException(new InvalidOperationException("La pantalla compartida ha cambiado"));snapshot=null;bounds=rectangle;displayName=name;configured=true;health.Reset();health.Request(sending,DateTimeOffset.UtcNow);RestartLocked();}return Task.CompletedTask;
  }
+ public async Task<byte[]> Snapshot(CancellationToken ct=default){
+ TaskCompletionSource<byte[]> request;
+ lock(gate){if(disposed||active==null)throw new InvalidOperationException("No hay una pantalla compartida");if(snapshot!=null)request=snapshot;else snapshot=request=new(TaskCreationOptions.RunContinuationsAsynchronously);}
+ try{return await request.Task.WaitAsync(TimeSpan.FromSeconds(5),ct);}finally{lock(gate){if(ReferenceEquals(snapshot,request))snapshot=null;}}
+ }
+ public void Stop(){lock(gate){++generation;CancelQuietly(active);active=null;configured=false;sending=false;health.Reset();snapshot?.TrySetCanceled();snapshot=null;}Diagnostic?.Invoke("Captura detenida: recursos en liberación, sin más imágenes");}
  public void Restart(){lock(gate){if(!configured||disposed)return;health.Reset();health.Request(sending,DateTimeOffset.UtcNow);RestartLocked();}Diagnostic?.Invoke("Captura reiniciada manualmente");}
  static void CancelQuietly(CancellationTokenSource? cts){try{cts?.Cancel();}catch(ObjectDisposedException){}}
  void RestartLocked(){CancelQuietly(active);active=new();int epoch=++generation;var cts=active;_=Task.Run(()=>Run(epoch,cts));}
@@ -45,25 +51,26 @@ internal sealed class Capture : IDisposable {
  while(await timer.WaitForNextTickAsync(ct)){
  // A single worker owns the pool and all frame lifetimes. Drain even while silent.
  for(int i=0;i<4;i++){var next=pool.TryGetNextFrame();if(next==null)break;latest?.Dispose();latest=next;nativeActivity=DateTime.UtcNow;}
- if(sending&&DateTime.UtcNow-nativeActivity>TimeSpan.FromSeconds(15)){
+ if((sending||snapshot!=null)&&DateTime.UtcNow-nativeActivity>TimeSpan.FromSeconds(15)){
  if(epoch==generation){Diagnostic?.Invoke("Sin fotogramas nuevos durante 15 s: refrescando fuente de captura");lock(gate){if(!disposed&&epoch==generation)RestartLocked();}}return;
  }
  if(latest==null)continue;
  if(latest.ContentSize.Width>0&&latest.ContentSize.Height>0&&(latest.ContentSize.Width!=size.Width||latest.ContentSize.Height!=size.Height)){
  size=latest.ContentSize;latest.Dispose();latest=null;pool.Recreate(device,DirectXPixelFormat.B8G8R8A8UIntNormalized,2,size);if(epoch==generation)Diagnostic?.Invoke($"Resolución cambiada a {size.Width}×{size.Height}: buffers recreados");continue;
  }
- if(!sending||DateTime.UtcNow-last<TimeSpan.FromSeconds(1))continue;
- last=DateTime.UtcNow;
+ if((!sending&&snapshot==null)||DateTime.UtcNow-last<TimeSpan.FromSeconds(1))continue;
+ last=DateTime.UtcNow;TaskCompletionSource<byte[]>? encodingRequest;lock(gate)encodingRequest=snapshot;
  using var bitmap=await SoftwareBitmap.CreateCopyFromSurfaceAsync(latest.Surface);
  using var stream=new InMemoryRandomAccessStream();var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId,stream);
  encoder.SetSoftwareBitmap(bitmap);encoder.BitmapTransform.ScaledWidth=(uint)Math.Min(1280,bitmap.PixelWidth);encoder.BitmapTransform.ScaledHeight=(uint)Math.Max(1,bitmap.PixelHeight*(double)encoder.BitmapTransform.ScaledWidth/bitmap.PixelWidth);
  await encoder.FlushAsync();stream.Seek(0);using var reader=new DataReader(stream.GetInputStreamAt(0));await reader.LoadAsync((uint)stream.Size);var bytes=new byte[(int)stream.Size];reader.ReadBytes(bytes);
- if(ct.IsCancellationRequested||epoch!=Volatile.Read(ref generation)||!sending)continue;
- health.Frame(DateTimeOffset.UtcNow);Image?.Invoke(bytes);
+ if(ct.IsCancellationRequested||epoch!=Volatile.Read(ref generation))continue;
+ TaskCompletionSource<byte[]>? request=null;lock(gate){if(encodingRequest!=null&&ReferenceEquals(snapshot,encodingRequest)){request=snapshot;snapshot=null;}}
+ health.Frame(DateTimeOffset.UtcNow);if(request!=null)request.TrySetResult(bytes);else if(sending)Image?.Invoke(bytes);
  if(DateTime.UtcNow-lastDiagnostic>TimeSpan.FromSeconds(10)){lastDiagnostic=DateTime.UtcNow;Diagnostic?.Invoke($"Imagen local: {encoder.BitmapTransform.ScaledWidth}×{encoder.BitmapTransform.ScaledHeight}, {bytes.Length} bytes");}
  }
  }catch(OperationCanceledException){}catch(Exception e){if(!ct.IsCancellationRequested&&epoch==generation)Error?.Invoke("Captura: "+e.Message);}
  finally{latest?.Dispose();session?.Dispose();pool?.Dispose();device?.Dispose();cts.Dispose();}
  }
- public void Dispose(){lock(gate){if(disposed)return;disposed=true;watchdog.Dispose();++generation;try{active?.Cancel();}catch(ObjectDisposedException){}active=null;sending=false;}}
+ public void Dispose(){lock(gate){if(disposed)return;disposed=true;watchdog.Dispose();++generation;try{active?.Cancel();}catch(ObjectDisposedException){}active=null;sending=false;snapshot?.TrySetCanceled();snapshot=null;}}
 }

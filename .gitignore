@@ -15,3 +15,6 @@ secrets.*
 Logs/
 conversation-*.json
 Skilly-diagnostico-*
+
+!downloads/SkillyWindows-v5-Windows-x64.zip
+settings.json.tmp

@@ -1,21 +1,27 @@
-SKILLY WINDOWS v4 (0.4.0) · Windows 10 2004+ / Windows 11 x64
+SKILLY WINDOWS v5 (0.5.0) · Windows 10 2004+ / Windows 11 x64
 
 ABRIR SIN TERMINAL
 1. Extrae el ZIP y abre SkillyWindows.exe con doble clic. Es autónomo: no
    requiere instalar .NET. Es un binario sin firma; Windows puede mostrar SmartScreen.
-2. En Ajustes y claves API, escribe un nombre y pega una clave de Gemini.
-   Pulsa Añadir clave. Repite con las demás. No necesitas elegir la clave activa.
-3. Elige el monitor y pulsa Compartir pantalla. Comprueba la vista previa local.
+2. En Administrar claves y ajustes, escribe un nombre y pega una clave de Gemini.
+   Pulsa Añadir clave. Repite con las demás. El selector Clave de Gemini permite
+   elegir una principal o Automática. Si la elegida falla, se intenta otra.
+3. Elige un monitor e inicia la sesión. La pantalla se comparte continuamente
+   a 1 imagen/s mientras dure la sesión, también cuando no hablas. Puedes
+   seleccionar otro monitor durante la sesión: cambia automáticamente.
+   Al parar la sesión o cerrar Skilly se detiene la pantalla. No hay un
+   control de compartir independiente. Oculta Skilly si tapa tu otra aplicación.
 4. Pulsa Iniciar conversación o Ctrl+Alt+Espacio y habla. La app empieza
    en modo Automático: habla con naturalidad, Gemini elige la función necesaria.
    También puedes elegir cómo actuar por voz o con el desplegable.
 5. Ctrl+Alt+Espacio inicia/para. Ctrl+Alt+Esc detiene sesión y control, incluso
-   durante la conexión. Cerrar la ventana solo la oculta: usa Salir en la bandeja.
+   durante la conexión. Parar todo detiene micrófono, voz, captura y acciones.
+   Cerrar Skilly por completo o la X cierran la aplicación; no la dejan en
+   segundo plano. Ocultar en bandeja la mantiene abierta de forma explícita.
 
 REGISTRO DE CONVERSACIÓN (PRIORIDAD DE ESTA VERSIÓN)
-Nuestra conversación muestra lo que Gemini transcribe de tu voz y de su respuesta.
-Puedes marcar el momento de una respuesta incorrecta. Pulsa Exportar conversación
-y diagnóstico, guarda el JSON o TXT, revísalo y adjúntalo al chat para analizar
+Conversación muestra lo que Gemini transcribe de tu voz y de su respuesta.
+Puedes marcar el momento de una respuesta incorrecta. Pulsa Exportar conversación, guarda el JSON o TXT, revísalo y adjúntalo al chat para analizar
 qué entendió, qué respondió y qué acciones solicitó. No se envía automáticamente.
 Incluye instrucciones activas, modelo, funciones con argumentos, sus resultados,
 errores, estados de clave y captura. No incluye imágenes ni audio. Las claves API
@@ -30,8 +36,8 @@ Pide “haz clic en ese campo y escribe hola”. type_text usa entrada Unicode
 de Skilly. Se detiene si cambia la ventana, se pulsa una tecla modificadora o
 se para la sesión. Solo señalar bloquea también la escritura.
 La captura intenta recuperarse si deja de producir imágenes y recrea buffers
-al cambiar la resolución. Si se agota la recuperación, pulsa Reiniciar captura.
-El estado indica cuándo está pausada por silencio. Un bloqueo y sus reinicios
+al cambiar la resolución. Si se agota la recuperación, pulsa Recuperar captura.
+El estado indica si la captura de la sesión está activa o detenida. Un bloqueo y sus reinicios
 quedan en el diagnóstico. La cola de envío de pantalla no acumula imágenes viejas.
 
 MODOS
@@ -53,16 +59,20 @@ El modo activo se muestra en el desplegable. La interpretación de la orden por
 voz depende de Gemini; puedes elegirlo directamente en la ventana.
 La app bloquea mover/hacer clic cuando el modo no lo permite. Solo permite
 objetivos del monitor compartido y exige una imagen enviada en los últimos 15 s.
-Si está desactualizada, habla para enviar una imagen nueva.
+Si está desactualizada, Gemini puede solicitar refresh_screen. Tras clics,
+scroll y escritura se intenta enviar una imagen posterior para verificarlos.
+El desplazamiento por una ventana usa scroll_at, no move_mouse.
 Escritura Unicode disponible con type_text, salvo en Solo señalar.
 No se han implementado arrastre, clic derecho ni doble clic.
 Windows puede bloquear los clics sobre ventanas con privilegios superiores.
 
 CLAVES AUTOMÁTICAS
-Al iniciar una sesión se prueban en orden, empezando por la primera. Ante un
+Al iniciar una sesión se prueba la clave elegida en el selector; con Automática,
+se empieza por la primera. Cambiar la selección con la sesión activa reconecta
+automáticamente. La preferencia queda guardada. Ante un
 fallo de conexión, autenticación, cuota o facturación se intenta la siguiente
 sin pedir intervención. Se conserva el estado de cada clave en la ventana
-principal y en Ajustes; la activa lleva un punto. Las claves que fallan se
+principal y en Ajustes; En uso indica la clave activa. Las claves que fallan se
 saltan durante esa sesión; al reiniciar una sesión se pueden volver a probar.
 Un error de modelo/configuración detiene la conexión, porque cambiar de clave
 no suele corregirlo. Si todas fallan, se informa y se detiene la sesión.
@@ -79,7 +89,9 @@ Puedes consultar estados durante la sesión; para editar claves/ajustes, deténl
 
 CAPTURA Y VOZ
 Windows.Graphics.Capture, JPEG de máximo 1280 px de ancho, máximo 1 imagen/s
-mientras se detecta voz, con 700 ms de margen. Entrada PCM 16 kHz, salida 24 kHz.
+continuamente durante la sesión, independientemente de la voz. No hay captura
+ni envío cuando la sesión está detenida. Las acciones pueden solicitar una
+instantánea para comprobar su resultado. Entrada PCM 16 kHz, salida 24 kHz.
 La detección de voz usa nivel de audio; ruido o altavoces pueden activarla.
 Usa auriculares. El puntero y los clics usan coordenadas normalizadas 0..1000
 sobre la imagen del monitor compartido y se convierten a píxeles físicos.
@@ -97,7 +109,8 @@ VALIDACIÓN
 Compilado con .NET 8 para win-x64 en Linux. Pruebas automáticas de política de
 modos, rechazo de coordenadas inválidas, selección/agotamiento de claves,
 clasificación de fallos y estructura Win64 de entrada del ratón.
-No ejecutado en Windows ni conectado con claves reales de Gemini. No se ha
+Esta versión 0.5 no se ha ejecutado en Windows ni conectado con claves reales
+de Gemini durante su desarrollo. Compilación y 86 comprobaciones correctas. No se ha
 verificado captura GPU, micrófono, multi-DPI ni inyección de clics en hardware.
 Esta es una versión para probar; no una versión validada en equipos Windows.
 

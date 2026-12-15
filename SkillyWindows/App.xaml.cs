@@ -2,111 +2,160 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Text.Json;
 using Forms=System.Windows.Forms;
 namespace SkillyWindows;
 public partial class App : System.Windows.Application {
  readonly Settings settings=Settings.Load();readonly Capture capture=new();readonly List<Overlay> overlays=[];
- ConversationLog log=null!;string[] knownSecrets=[];TextBox conversation=null!;TextBlock captureState=null!;DateTime lastPreview;int logDirty;bool showDiagnostics;
- Forms.NotifyIcon? tray;Window panel=null!;TextBlock status=null!;System.Windows.Controls.Image preview=null!;Live? live; bool running,busy;
- Forms.Screen? selectedScreen;string hotkeyError="";ControlMode mode=ControlMode.Auto;ComboBox modeList=null!;TextBlock keyState=null!;bool syncingMode;
- protected override void OnStartup(StartupEventArgs e){base.OnStartup(e);knownSecrets=settings.Keys.Select(k=>k.Secret).ToArray();
+ ConversationLog log=null!;string[] knownSecrets=[];MainWindow panel=null!;Live? live;Forms.NotifyIcon? tray;
+ Forms.Screen? selectedScreen;bool running,busy,quitting,syncingMode,syncingKeys,captureConfigured;long controlEpoch;
+ ControlMode mode=ControlMode.Auto;DateTime lastPreview;int logDirty;string[] keyLabels=[];
+ System.Windows.Threading.DispatcherTimer? refresh;Mutex? singleton;bool ownsMutex;CancellationTokenSource? sessionCancel;
+ string hotkeyError="";
+ protected override void OnStartup(StartupEventArgs e){
+ base.OnStartup(e);
+ singleton=new Mutex(true,$"Local\\SkillyWindows-{System.Diagnostics.Process.GetCurrentProcess().SessionId}",out ownsMutex);
+ if(!ownsMutex){System.Windows.MessageBox.Show("Skilly ya está abierto. Busca su icono en la bandeja del sistema.","Skilly");capture.Dispose();Shutdown();return;}
+ knownSecrets=settings.Keys.Select(k=>k.Secret).ToArray();
  log=new(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SkillyWindows","Logs"),()=>knownSecrets);
  log.Changed+=()=>Interlocked.Exchange(ref logDirty,1);
  log.Add("Inicio",$"Skilly {ConversationLog.AppVersion}; {Environment.OSVersion}; .NET {Environment.Version}; modelo {settings.Model}");
  foreach(var s in Forms.Screen.AllScreens)log.Add("Monitor",$"{s.DeviceName}: {s.Bounds}; principal={s.Primary}");
- DispatcherUnhandledException+=(_,args)=>{log.Add("Error de interfaz",args.Exception.ToString());System.Windows.MessageBox.Show(args.Exception.Message,"Skilly · Error");args.Handled=true;};BuildPanel();
+ DispatcherUnhandledException+=(_,args)=>{log.Add("Error de interfaz",args.Exception.ToString());SetStatus(args.Exception.Message);args.Handled=true;};
+ BuildPanel();
  foreach(var s in Forms.Screen.AllScreens){var o=new Overlay(s);o.Show();overlays.Add(o);}ApplyColor();
  tray=new(){Icon=System.Drawing.SystemIcons.Information,Text="Skilly Windows",Visible=true,ContextMenuStrip=new()};
- tray.ContextMenuStrip.Items.Add("Abrir",null,(_,_)=>ShowPanel());tray.ContextMenuStrip.Items.Add("Iniciar / parar",null,async(_,_)=>await SafeToggle());tray.ContextMenuStrip.Items.Add("Salir",null,(_,_)=>Quit());tray.DoubleClick+=(_,_)=>ShowPanel();
- capture.Image+=bytes=>{Dispatcher.BeginInvoke(()=>{lastPreview=DateTime.UtcNow;var bitmap=new System.Windows.Media.Imaging.BitmapImage();bitmap.BeginInit();bitmap.StreamSource=new System.IO.MemoryStream(bytes);bitmap.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;bitmap.EndInit();bitmap.Freeze();preview.Source=bitmap;});if(live!=null)_=live.Image(bytes);};capture.Error+=s=>{log.Add("Error de captura",s);SetStatus(s);};capture.Diagnostic+=s=>log.Add("Captura",s);
- ShowPanel();Register();
- var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
- refresh.Tick+=(_,_)=>{keyState.Text=string.Join("\n",settings.Keys.Select((k,i)=>$"{(live?.IsRunning==true&&i==settings.Active?"● ":"")}{k.Name}: {k.Status}"));if(running&&live?.IsRunning!=true){running=false;}
- captureState.Text=!capture.Sending?"Pantalla pausada · se reanuda al hablar":lastPreview==default?"Esperando primera imagen…":$"Captura activa · última imagen hace {(DateTime.UtcNow-lastPreview).TotalSeconds:F0} s";
- if(Interlocked.Exchange(ref logDirty,0)==1){var atEnd=conversation.VerticalOffset>=conversation.ExtentHeight-conversation.ViewportHeight-25;conversation.Text=log.Render(showDiagnostics);if(atEnd)conversation.ScrollToEnd();}
- if(log.LastError is string error)captureState.Text+=" · No se pudo guardar el registro: "+error;};refresh.Start();
+ tray.ContextMenuStrip.Items.Add("Abrir Skilly",null,(_,_)=>ShowPanel());
+ tray.ContextMenuStrip.Items.Add("Parar todo",null,(_,_)=>StopSession());
+ tray.ContextMenuStrip.Items.Add("Cerrar Skilly por completo",null,(_,_)=>QuitAll());tray.DoubleClick+=(_,_)=>ShowPanel();
+ capture.Image+=bytes=>{UpdatePreview(bytes);var current=live;if(current!=null)_=current.Image(bytes);};
+ capture.Error+=s=>{log.Add("Error de captura",s);SetStatus(s);};capture.Diagnostic+=s=>log.Add("Captura",s);
+ refresh=new(){Interval=TimeSpan.FromSeconds(1)};refresh.Tick+=(_,_)=>RefreshView();refresh.Start();
+ ShowPanel();Register();RefreshView();
  }
- void SetStatus(string s){log.Add("Estado",s);Dispatcher.BeginInvoke(()=>status.Text=s);}
- void ShowPanel(){panel.Show();panel.Activate();}
- void Register(){var h=new WindowInteropHelper(panel).EnsureHandle();Native.UnregisterHotKey(h,1);Native.UnregisterHotKey(h,2);if(!Native.RegisterHotKey(h,2,0x4003,0x1B))SetStatus("Ctrl+Alt+Esc está ocupado. Usa Iniciar / parar para detener la sesión.");hotkeyError=Native.RegisterHotKey(h,1,settings.Modifiers|0x4000,settings.HotKey)?"":"Atajo ocupado. Elige otro en Ajustes.";if(hotkeyError!="")SetStatus(hotkeyError);}
+ void SetStatus(string text){log.Add("Estado",text);Dispatcher.BeginInvoke(()=>{if(!quitting)panel.StatusText.Text=log.Redact(text);});}
+ void ShowPanel(){panel.Show();if(panel.WindowState==WindowState.Minimized)panel.WindowState=WindowState.Normal;panel.Activate();}
  void BuildPanel(){
- panel=new Window{Title="Skilly Windows 0.4 · Profe",Width=Math.Min(720,SystemParameters.WorkArea.Width-40),Height=Math.Min(940,SystemParameters.WorkArea.Height-40),MinWidth=500,MinHeight=500,WindowStartupLocation=WindowStartupLocation.CenterScreen};
- var root=new StackPanel{Margin=new Thickness(20)};panel.Content=new ScrollViewer{Content=root};
- root.Children.Add(new TextBlock{Text="Tu profe en pantalla",FontSize=26,FontWeight=FontWeights.Bold});
- root.Children.Add(new TextBlock{Text="Selecciona una pantalla completa al compartir. Ctrl+Alt+Espacio inicia o para.\nLa pantalla solo se envía al hablar. Elige cómo puede actuar el profe.\nCtrl+Alt+Esc detiene el control y la sesión.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,12)});
- status=new TextBlock{Text="Preparado. Añade tu clave API en Ajustes.",TextWrapping=TextWrapping.Wrap};root.Children.Add(status);
- root.Children.Add(new TextBlock{Text="Nuestra conversación",FontSize=18,Margin=new Thickness(0,12,0,6)});
- conversation=new TextBox{Height=230,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};root.Children.Add(conversation);
- var details=new CheckBox{Content="Mostrar también acciones, pantalla y errores",Margin=new Thickness(0,6,0,6)};details.Checked+=(_,_)=>{showDiagnostics=true;Interlocked.Exchange(ref logDirty,1);};details.Unchecked+=(_,_)=>{showDiagnostics=false;Interlocked.Exchange(ref logDirty,1);};root.Children.Add(details);
- AddButton(root,"Marcar aquí una respuesta incorrecta",()=>{log.Add("Fallo marcado por el usuario","Revisar la conversación y las acciones inmediatamente anteriores a este momento");SetStatus("Fallo marcado en el registro para revisarlo después.");return Task.CompletedTask;});
- root.Children.Add(new TextBlock{Text="Registro local de texto, acciones y errores. No se envía automáticamente. Expórtalo y adjúntalo en el chat para que podamos revisar los fallos.",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gray});
- AddButton(root,"Exportar conversación y diagnóstico",()=>{var dialog=new Microsoft.Win32.SaveFileDialog{FileName=$"Skilly-diagnostico-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="Registro JSON (*.json)|*.json|Texto legible (*.txt)|*.txt"};if(dialog.ShowDialog(panel)==true){log.Export(dialog.FileName);SetStatus("Registro exportado. Revísalo y adjúntalo en el chat.");}return Task.CompletedTask;});
- AddButton(root,"Abrir carpeta de registros",()=>{log.Save();System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.IO.Path.GetDirectoryName(log.FilePath)!){UseShellExecute=true});return Task.CompletedTask;});
- modeList=new ComboBox{ItemsSource=new[]{"Solo señalar (sin clics)","Ratón real y escritura","Puntero con clics y escritura","Automático (elige la función según tu petición)"},SelectedIndex=3,Margin=new Thickness(0,12,0,8)};
- modeList.SelectionChanged+=(_,_)=>{if(!syncingMode)SetMode((ControlMode)modeList.SelectedIndex);};root.Children.Add(modeList);
- keyState=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,8)};root.Children.Add(keyState);
- var monitorList=new ComboBox{ItemsSource=Forms.Screen.AllScreens.Select((s,i)=>$"Monitor {i+1} · {s.Bounds.Width}×{s.Bounds.Height} · {s.DeviceName}").ToArray(),SelectedIndex=0};root.Children.Add(monitorList);
- AddButton(root,"1 · Compartir pantalla",async()=>{if(running||busy){SetStatus("Para la sesión antes de cambiar de pantalla.");return;}try{capture.Sending=false;selectedScreen=Forms.Screen.AllScreens[monitorList.SelectedIndex];await capture.Start(new WindowInteropHelper(panel).Handle,selectedScreen.Bounds,selectedScreen.DeviceName);log.Add("Pantalla seleccionada",$"{selectedScreen.DeviceName}: {selectedScreen.Bounds}");SetStatus("Pantalla seleccionada. Vista previa de prueba durante 5 segundos.");capture.Sending=true;await Task.Delay(5000);if(!running)capture.Sending=false;}catch(Exception ex){SetStatus(ex.Message);}});
- AddButton(root,"2 · Iniciar / parar conversación",Toggle);
- AddButton(root,"Reiniciar captura",()=>{capture.Restart();return Task.CompletedTask;});
- AddButton(root,"Probar puntero en todos los monitores",async()=>{foreach(var s in Forms.Screen.AllScreens){Point(s.Bounds.X+s.Bounds.Width/2,s.Bounds.Y+s.Bounds.Height/2,"Puntero de prueba");await Task.Delay(1100);}});
- AddButton(root,"Ajustes y claves API",()=>{OpenSettings();return Task.CompletedTask;});
- preview=new(){Height=190,Stretch=Stretch.Uniform,Margin=new Thickness(0,15,0,5)};root.Children.Add(preview);
- captureState=new TextBlock{Text="Sin captura",TextWrapping=TextWrapping.Wrap};root.Children.Add(captureState);
-
- panel.Closing+=(_,e)=>{e.Cancel=true;panel.Hide();};
- var source=HwndSource.FromHwnd(new WindowInteropHelper(panel).EnsureHandle());source.AddHook((nint h,int msg,nint wp,nint lp,ref bool handled)=>{if(msg==0x312){if(wp==2)StopSession();else _=SafeToggle();handled=true;}return 0;});
+ panel=new MainWindow();MainWindow=panel;
+ panel.ModeSelect.ItemsSource=new[]{"Solo señalar","Ratón real y escritura","Puntero con clics y escritura","Automático"};panel.ModeSelect.SelectedIndex=(int)mode;
+ panel.ModeSelect.SelectionChanged+=(_,_)=>{if(!syncingMode&&panel.ModeSelect.SelectedIndex>=0)SetMode((ControlMode)panel.ModeSelect.SelectedIndex);};
+ var screens=Forms.Screen.AllScreens;panel.MonitorSelect.ItemsSource=screens.Select(s=>$"{s.DeviceName.Replace("\\\\.\\","")} · {s.Bounds.Width} × {s.Bounds.Height}").ToArray();panel.MonitorSelect.SelectedIndex=Math.Max(0,Array.FindIndex(screens,s=>s.Primary));
+ panel.KeySelect.SelectionChanged+=async(_,_)=>{if(syncingKeys||panel.KeySelect.SelectedIndex<0)return;settings.PreferredKey=panel.KeySelect.SelectedIndex-1;settings.Save();log.Add("Selección de clave",settings.PreferredKey<0?"Automática":$"Preferida #{settings.PreferredKey+1}");if(live?.IsRunning==true){StopSession();await SafeRun(StartConversation);}else RefreshKeys();};
+ panel.DetailsCheck.Checked+=(_,_)=>Interlocked.Exchange(ref logDirty,1);panel.DetailsCheck.Unchecked+=(_,_)=>Interlocked.Exchange(ref logDirty,1);
+ panel.StartButton.Click+=async(_,_)=>await SafeRun(async()=>{if(live?.IsRunning==true)StopSession();else await StartConversation();});
+ panel.MonitorSelect.SelectionChanged+=async(_,_)=>{if(live is {IsRunning:true}&&!busy)await SafeRun(ShareScreen);};
+ panel.RestartButton.Click+=async(_,_)=>await SafeRun(async()=>{if(live is not {IsRunning:true} current){SetStatus("La captura se activa al iniciar una sesión.");return;}if(!captureConfigured)await ShareScreen();else{current.InvalidateImage();capture.Restart();capture.Sending=true;await RefreshFrame(current);}});
+ panel.StopButton.Click+=(_,_)=>StopSession();panel.ExitButton.Click+=(_,_)=>QuitAll();panel.HideButton.Click+=(_,_)=>panel.Hide();
+ panel.MarkButton.Click+=(_,_)=>{log.Add("Fallo marcado por el usuario","Revisar respuesta y acciones inmediatamente anteriores");SetStatus("Respuesta marcada. Puedes exportar el registro.");};
+ panel.ExportButton.Click+=(_,_)=>ExportLog();panel.LogsButton.Click+=(_,_)=>{log.Save();System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.IO.Path.GetDirectoryName(log.FilePath)!){UseShellExecute=true});};
+ panel.SettingsButton.Click+=(_,_)=>OpenSettings();panel.PointerButton.Click+=async(_,_)=>await SafeRun(async()=>{foreach(var s in Forms.Screen.AllScreens){if(quitting)return;Point(s.Bounds.X+s.Bounds.Width/2,s.Bounds.Y+s.Bounds.Height/2,"Puntero de prueba");await Task.Delay(750);}});
+ panel.Closing+=(_,args)=>{if(!quitting){args.Cancel=true;StopSession();Dispatcher.BeginInvoke(new Action(QuitAll));}};
+ var source=HwndSource.FromHwnd(new WindowInteropHelper(panel).EnsureHandle());source.AddHook((nint h,int message,nint wp,nint lp,ref bool handled)=>{if(message==0x312){if(wp==2)StopSession();else _=SafeRun(async()=>{if(live?.IsRunning==true)StopSession();else await StartConversation();});handled=true;}return 0;});
  }
- static void AddButton(Panel panel,string title,Func<Task> action){var b=new Button{Content=title,Padding=new Thickness(10),Margin=new Thickness(0,7,0,0)};b.Click+=async(_,_)=>{try{await action();}catch(Exception e){System.Windows.MessageBox.Show(e.Message,"Skilly");}};panel.Children.Add(b);}
- async Task SafeToggle(){try{await Toggle();}catch(Exception e){SetStatus(e.Message);}}
- void StopSession(){live?.Dispose();live=null;running=false;capture.Sending=false;foreach(var o in overlays)o.Clear();SetStatus("Sesión y control detenidos.");}
- void SetMode(ControlMode value,bool announce=true){mode=value;syncingMode=true;modeList.SelectedIndex=(int)value;syncingMode=false;if(announce)SetStatus("Modo: "+modeList.SelectedItem);}
- async Task<string> HandleTool(Live expected,string name,System.Text.Json.JsonElement args){return await Dispatcher.InvokeAsync(async()=>{
- if(!ReferenceEquals(live,expected)||live?.IsRunning!=true)return "Sesión detenida. No se ejecutó la acción.";
- if(name=="get_mode")return mode switch{ControlMode.Guide=>"guide",ControlMode.Mouse=>"mouse",ControlMode.PointerClick=>"pointer_click",_=>"auto"};
- if(name=="set_mode"){
- var value=args.GetProperty("mode").GetString();
- var next=value switch{"auto"=>ControlMode.Auto,"guide"=>ControlMode.Guide,"mouse"=>ControlMode.Mouse,"pointer_click"=>ControlMode.PointerClick,_=>throw new InvalidOperationException("Modo no válido")};
- SetMode(next);return "Modo cambiado a "+value;
+ void RefreshKeys(){
+ var labels=new[]{"Automática · primera disponible"}.Concat(settings.Keys.Select((k,i)=>$"{i+1} · {k.Name} · {k.Status}")).ToArray();
+ if(!labels.SequenceEqual(keyLabels)&&!panel.KeySelect.IsDropDownOpen){syncingKeys=true;panel.KeySelect.ItemsSource=labels;panel.KeySelect.SelectedIndex=Math.Clamp(settings.PreferredKey+1,0,labels.Length-1);syncingKeys=false;keyLabels=labels;}
+ panel.KeyState.Text=live?.IsRunning==true&&settings.Keys.Count>settings.Active?$"En uso: {settings.Active+1} · {settings.Keys[settings.Active].Name}":$"{settings.Keys.Count} claves guardadas · {settings.Model}";
  }
- if(!ControlPolicy.Allows(mode,name))return "Acción bloqueada en el modo actual. El usuario debe pedir explícitamente otro modo.";
- if(selectedScreen==null||!live.HasRecentImage)return "No hay imagen reciente de una pantalla compartida. Pide al usuario que comparta pantalla o hable para actualizarla.";
+ void RefreshView(){
+ if(quitting)return;if(live!=null&&!live.IsRunning&&!busy){StopSession(false);return;}running=live?.IsRunning==true;RefreshKeys();panel.StartButton.IsEnabled=!busy;panel.KeySelect.IsEnabled=!busy;panel.MonitorSelect.IsEnabled=!busy;panel.RestartButton.IsEnabled=running&&!busy;
+ panel.StartButton.Content=running?"Ⅱ  Parar conversación":"▶  Iniciar conversación";panel.SessionBadge.Text=busy?"Conectando…":running?"En directo":"En pausa";
+ panel.CaptureState.Text=!captureConfigured?"Sin sesión · pantalla detenida":!capture.Sending?"Preparando captura de la sesión…":lastPreview==default?"Preparando imagen…":$"Capturando · última imagen hace {(DateTime.UtcNow-lastPreview).TotalSeconds:F0} s";
+ if(Interlocked.Exchange(ref logDirty,0)==1){var box=panel.Conversation;var atEnd=box.VerticalOffset>=box.ExtentHeight-box.ViewportHeight-25;var text=log.Render(panel.DetailsCheck.IsChecked==true);box.Text=string.IsNullOrWhiteSpace(text)?"Tu conversación aparecerá aquí. Inicia una sesión: el monitor elegido se compartirá automáticamente.":text;if(atEnd)box.ScrollToEnd();}
+ if(log.LastError is string error)panel.CaptureState.Text+=" · Error de registro: "+error;
+ }
+ async Task SafeRun(Func<Task> action){try{await action();}catch(OperationCanceledException){if(!quitting)SetStatus("Operación detenida.");}catch(Exception e){log.Add("Error",e.ToString());if(!quitting)SetStatus(e.Message);}}
+ void UpdatePreview(byte[] bytes){long epoch=controlEpoch;Dispatcher.BeginInvoke(()=>{if(quitting||!captureConfigured||epoch!=controlEpoch)return;lastPreview=DateTime.UtcNow;var image=new System.Windows.Media.Imaging.BitmapImage();image.BeginInit();image.StreamSource=new System.IO.MemoryStream(bytes);image.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;image.EndInit();image.Freeze();panel.Preview.Source=image;});}
+ async Task ShareScreen(){
+ if(live is not {IsRunning:true})return;Interlocked.Increment(ref controlEpoch);live?.InvalidateImage();lastPreview=default;
+ var screens=Forms.Screen.AllScreens;if(panel.MonitorSelect.SelectedIndex<0||panel.MonitorSelect.SelectedIndex>=screens.Length)throw new InvalidOperationException("Selecciona un monitor disponible");
+ selectedScreen=screens[panel.MonitorSelect.SelectedIndex];capture.Sending=false;await capture.Start(new WindowInteropHelper(panel).Handle,selectedScreen.Bounds,selectedScreen.DeviceName);captureConfigured=true;capture.Sending=true;
+ log.Add("Pantalla seleccionada",$"{selectedScreen.DeviceName}: {selectedScreen.Bounds}");
+ if(live is {IsRunning:true} current)await RefreshFrame(current);
+ SetStatus("Sesión activa. Pantalla compartida continuamente, también en silencio.");
+ }
+ async Task<string> RefreshFrame(Live expected){
+ if(!ReferenceEquals(live,expected)||!expected.IsRunning)return "Sesión detenida";
+ if(!captureConfigured)throw new InvalidOperationException("No hay una pantalla compartida");
+ long epoch=controlEpoch;var ct=sessionCancel?.Token??new CancellationToken(true);var bytes=await capture.Snapshot(ct);
+ if(epoch!=controlEpoch||!ReferenceEquals(live,expected)||!expected.IsRunning)return "Pantalla o sesión cambiada; imagen descartada";
+ UpdatePreview(bytes);if(!await expected.Image(bytes,true))return "No se pudo enviar la imagen; resultado visual no verificado";
+ return $"Imagen #{expected.ImageSequence} enviada ahora; vuelve a localizar el objetivo en ella";
+ }
+ async Task StartConversation(){
+ if(busy||quitting)return;busy=true;RefreshView();
+ try{
+ if(settings.Keys.Count==0){SetStatus("Añade una clave de Gemini en Administrar claves y ajustes.");busy=false;OpenSettings();return;}
+ sessionCancel?.Dispose();sessionCancel=new();log.FinishTurn();log.Add("Sesión",$"Inicio; modo {mode}; modelo {settings.Model}; principal={settings.PreferredKey}; revisión {AssistantInstructions.Revision}");
+ var current=new Live(settings);live=current;current.Diagnostic+=(kind,text)=>log.Add(kind,text);current.Transcript+=log.Transcribe;current.TurnFinished+=log.FinishTurn;
+ current.Status+=s=>{if(ReferenceEquals(live,current))SetStatus(s);};current.Tool=(name,args)=>HandleTool(current,name,args);
+ try{await current.Start();if(ReferenceEquals(live,current)&&current.IsRunning){running=true;await ShareScreen();SetStatus("Sesión activa: pantalla compartida continuamente. Puedes ocultar Skilly para trabajar.");}}
+ catch{current.Dispose();if(ReferenceEquals(live,current)){live=null;capture.Stop();captureConfigured=false;}throw;}
+ }finally{busy=false;RefreshView();}
+ }
+ void StopSession(bool announce=true){
+ ++controlEpoch;sessionCancel?.Cancel();var current=live;live=null;try{current?.Dispose();}catch(Exception e){log.Add("Error al detener audio",e.Message);}running=false;capture.Stop();captureConfigured=false;selectedScreen=null;panel.Preview.Source=null;lastPreview=default;
+ foreach(var overlay in overlays)overlay.Clear();log.FinishTurn();if(announce)SetStatus("Todo detenido: micrófono, voz, pantalla y acciones. Puedes exportar el registro.");else log.Add("Sesión","Captura y acciones detenidas al finalizar la conexión");RefreshView();
+ }
+ void SetMode(ControlMode value){mode=value;syncingMode=true;panel.ModeSelect.SelectedIndex=(int)value;syncingMode=false;log.Add("Modo",value.ToString());SetStatus("Modo: "+panel.ModeSelect.SelectedItem);}
+ string Context(){
+ Native.GetCursorPos(out var cursor);var b=selectedScreen?.Bounds;
+ return JsonSerializer.Serialize(new{mode=mode switch{ControlMode.Guide=>"guide",ControlMode.Mouse=>"mouse",ControlMode.PointerClick=>"pointer_click",_=>"auto"},screenShared=captureConfigured,image=live?.ImageSequence,imageAgeSeconds=live?.HasRecentImage==true?(double?)Math.Round(live.ImageAge,1):null,foregroundWindow=Native.ForegroundTitle(),cursor=b.HasValue?new{ x=(int)((cursor.X-b.Value.X)*1000.0/b.Value.Width),y=(int)((cursor.Y-b.Value.Y)*1000.0/b.Value.Height)}:null});
+ }
+ async Task<string> HandleTool(Live expected,string name,JsonElement args)=>await Dispatcher.InvokeAsync(async()=>{
+ if(!ReferenceEquals(live,expected)||!expected.IsRunning)return "Sesión detenida; acción cancelada";
+ if(name=="get_context"||name=="get_mode")return Context();
+ if(name=="refresh_screen")return await RefreshFrame(expected);
+ if(name=="set_mode"){SetMode(args.GetProperty("mode").GetString() switch{"auto"=>ControlMode.Auto,"guide"=>ControlMode.Guide,"mouse"=>ControlMode.Mouse,"pointer_click"=>ControlMode.PointerClick,_=>throw new InvalidOperationException("Modo no válido")});return Context();}
+ if(!ControlPolicy.Allows(mode,name))return "Acción bloqueada en el modo elegido. No cambies el modo sin petición del usuario";
+ if(!captureConfigured)return "No hay pantalla compartida. Usa refresh_screen o pide compartirla";
+ if(!expected.HasRecentImage)return "No se ejecutó la acción. "+await RefreshFrame(expected)+". Recalcula la ubicación antes de volver a llamar la herramienta";
+ long epoch=controlEpoch;string result;
  if(name=="type_text"){
- var text=args.GetProperty("text").GetString()??"";if(text.Length==0||text.Length>4000||text.Any(c=>char.IsControl(c)&&c!='\r'&&c!='\n'&&c!='\t'))return "Texto vacío, demasiado largo (máximo 4000) o con caracteres de control no permitidos";
- var target=Native.GetForegroundWindow();Native.GetWindowThreadProcessId(target,out var process);
- if(target==0||process==(uint)Environment.ProcessId)return "Selecciona primero el campo de texto en la aplicación destino, no en Skilly";
- int count=await Native.TypeText(text,target,()=>ReferenceEquals(live,expected)&&expected.IsRunning&&ControlPolicy.Allows(mode,"type_text"));return $"Enviadas {count} unidades UTF-16 al campo activo. No se ha pulsado Enter. Verifica el resultado; la aplicación puede rechazar la entrada.";
- }
- var source=Forms.Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==selectedScreen.DeviceName);if(source==null)return "El monitor compartido se ha desconectado";selectedScreen=source;
+ var text=args.GetProperty("text").GetString()??"";if(text.Length==0||text.Length>4000||text.Any(c=>char.IsControl(c)&&c!='\r'&&c!='\n'&&c!='\t'))return "Texto vacío, demasiado largo o con caracteres de control inválidos";
+ var target=Native.GetForegroundWindow();Native.GetWindowThreadProcessId(target,out var process);if(target==0||process==(uint)Environment.ProcessId)return "Skilly tiene el foco. Enfoca el campo de la aplicación destino con click_at antes de escribir";
+ log.Add("Destino de escritura",$"{Native.ForegroundTitle()}; imagen #{expected.ImageSequence}; edad {expected.ImageAge:F1} s");
+ int count=await Native.TypeText(text,target,()=>epoch==controlEpoch&&ReferenceEquals(live,expected)&&expected.IsRunning&&ControlPolicy.Allows(mode,"type_text"));result=$"Enviadas {count} unidades UTF-16 al campo activo. No se pulsó Enter. El contenido debe comprobarse en la imagen";
+ }else{
+ var source=Forms.Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==selectedScreen?.DeviceName);if(source==null)return "Monitor desconectado";selectedScreen=source;
  var x=args.GetProperty("x").GetDouble();var y=args.GetProperty("y").GetDouble();if(!ControlPolicy.ValidPoint(x,y))return "Coordenadas inválidas";
- var b=selectedScreen.Bounds;int px=b.X+(int)(x/1000*(b.Width-1)),py=b.Y+(int)(y/1000*(b.Height-1));
- string label=args.TryGetProperty("etiqueta",out var t)?t.GetString()??"":"";
+ var b=source.Bounds;int px=b.X+(int)(x/1000*(b.Width-1)),py=b.Y+(int)(y/1000*(b.Height-1));var label=args.TryGetProperty("etiqueta",out var tag)?tag.GetString()??"":"";
+ log.Add("Objetivo de acción",$"{name} · {label}; normalizado ({x},{y}); píxeles ({px},{py}); monitor {b}; imagen #{expected.ImageSequence}; edad {expected.ImageAge:F1} s; ventana activa {Native.ForegroundTitle()}");
  Point(px,py,label);if(name=="point_at")return "Señalado sin hacer clic";
- if(!Native.GetCursorPos(out var previous))return "No se pudo consultar la posición del ratón";
- if(!Native.SetCursorPos(px,py))return "Windows no permitió mover el ratón";
- try{if(name=="click_at")Native.Click();}finally{if(mode==ControlMode.PointerClick)Native.SetCursorPos(previous.X,previous.Y);}
- return name=="click_at"?"Clic izquierdo realizado":"Ratón movido";
- }).Task.Unwrap();}
- async Task Toggle(){if(busy)return;busy=true;try{if(running&&live?.IsRunning==true){StopSession();return;}
- log.FinishTurn();log.Add("Sesión",$"Iniciando; modo {mode}; modelo {settings.Model}; {settings.Keys.Count} claves configuradas");
- live?.Dispose();live=new(settings);live.Diagnostic+=(kind,text)=>log.Add(kind,text);live.Transcript+=log.Transcribe;live.TurnFinished+=log.FinishTurn;live.Status+=SetStatus;live.Speech+=active=>capture.Sending=active;
- var current=live;live.Tool=(name,args)=>HandleTool(current,name,args);
- try{await current.Start();if(ReferenceEquals(live,current)&&current.IsRunning){running=true;SetStatus("Escuchando · Ctrl+Alt+Espacio para parar");}}catch{current.Dispose();if(ReferenceEquals(live,current))live=null;throw;}
- }finally{busy=false;}}
+ // Validate scrolling before moving the physical cursor.
+ string direction=name=="scroll_at"?args.GetProperty("direction").GetString()??"":"";int steps=name=="scroll_at"?args.GetProperty("steps").GetInt32():0;if(name=="scroll_at")_=Native.WheelDelta(direction,steps);
+ if(!Native.GetCursorPos(out var previous)||!Native.SetCursorPos(px,py))return "Windows no permitió mover el ratón";
+ try{if(name=="click_at")Native.Click();else if(name=="scroll_at")Native.Scroll(direction,steps);}finally{if(mode==ControlMode.PointerClick)Native.SetCursorPos(previous.X,previous.Y);}
+ if(name=="move_mouse")return "Ratón movido; ventana activa: "+Native.ForegroundTitle();
+ result=name=="click_at"?"Evento de clic izquierdo enviado; no demuestra que se haya pulsado el elemento correcto":$"Enviados {steps} pasos de rueda hacia {direction}; comprueba el contenido";
+ }
+ await Task.Delay(300);if(epoch!=controlEpoch||!ReferenceEquals(live,expected))return result+". Sesión cambiada; sin verificación";
+ try{return result+". "+await RefreshFrame(expected)+". Verifica el resultado antes de confirmarlo";}catch(Exception e){return result+". No se pudo actualizar la imagen: "+e.Message;}
+ }).Task.Unwrap();
  void Point(int x,int y,string label){foreach(var o in overlays)o.Clear();var screens=Forms.Screen.AllScreens;for(int i=0;i<screens.Length&&i<overlays.Count;i++)if(screens[i].Bounds.Contains(x,y)){overlays[i].PointAt(x,y,label);break;}}
  void ApplyColor(){foreach(var o in overlays)o.SetColor(settings.Color);}
+ void Register(){var h=new WindowInteropHelper(panel).EnsureHandle();Native.UnregisterHotKey(h,1);Native.UnregisterHotKey(h,2);if(!Native.RegisterHotKey(h,2,0x4003,0x1B))SetStatus("Ctrl+Alt+Esc está ocupado. Usa Parar todo.");hotkeyError=Native.RegisterHotKey(h,1,settings.Modifiers|0x4000,settings.HotKey)?"":"Atajo ocupado. Elige otro en Ajustes.";if(hotkeyError!="")SetStatus(hotkeyError);var modifiers=new List<string>();if((settings.Modifiers&2)!=0)modifiers.Add("Ctrl");if((settings.Modifiers&1)!=0)modifiers.Add("Alt");if((settings.Modifiers&4)!=0)modifiers.Add("Shift");modifiers.Add(System.Windows.Input.KeyInterop.KeyFromVirtualKey((int)settings.HotKey).ToString());panel.ShortcutText.Text=string.Join("+",modifiers)+" · iniciar / parar     Ctrl+Alt+Esc · parar todo";}
+ void ExportLog(){var dialog=new Microsoft.Win32.SaveFileDialog{FileName=$"Skilly-diagnostico-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="Registro JSON (*.json)|*.json|Texto legible (*.txt)|*.txt"};if(dialog.ShowDialog(panel)==true){log.Export(dialog.FileName);SetStatus("Registro exportado. Revísalo y adjúntalo en el chat.");}}
+ static void AddButton(Panel panel,string title,Func<Task> action){var button=new Button{Content=title,Margin=new Thickness(0,8,0,0)};button.Click+=async(_,_)=>{try{await action();}catch(Exception e){System.Windows.MessageBox.Show(e.Message,"Skilly");}};panel.Children.Add(button);}
+ void QuitAll(){
+ if(quitting)return;quitting=true;refresh?.Stop();StopSession();
+ // The explicit exit command closes only other Skilly instances in this Windows session.
+ var me=System.Diagnostics.Process.GetCurrentProcess();foreach(var p in System.Diagnostics.Process.GetProcessesByName(me.ProcessName))using(p){try{if(LifecyclePolicy.CanCloseOtherInstance(me.Id,me.SessionId,p.Id,p.SessionId,p.MainModule?.FileVersionInfo.ProductName))p.Kill();}catch(Exception e){log.Add("Cierre de instancia",e.Message);}}
+ log.Add("Cierre","Cierre completo solicitado; se libera bandeja y recursos");
+ try{capture.Dispose();tray?.Dispose();Native.UnregisterHotKey(new WindowInteropHelper(panel).Handle,1);Native.UnregisterHotKey(new WindowInteropHelper(panel).Handle,2);log.Dispose();}finally{Shutdown();}
+ }
+ protected override void OnExit(ExitEventArgs e){capture.Dispose();tray?.Dispose();log?.Dispose();if(ownsMutex)singleton?.ReleaseMutex();singleton?.Dispose();base.OnExit(e);}
  void OpenSettings(){var w=new Window{Title="Ajustes · claves locales",Width=540,Height=680,Owner=panel};var p=new StackPanel{Margin=new Thickness(18)};w.Content=new ScrollViewer{Content=p};
  p.Children.Add(new TextBlock{Text="Selección automática: prueba las claves en orden y salta las que fallan.\nLas claves se guardan solo en tu perfil local de Windows.\nNo compartas el archivo settings.json.",TextWrapping=TextWrapping.Wrap});
  var list=new ListBox{Height=150,ItemsSource=settings.Keys};p.Children.Add(list);list.SelectedIndex=settings.Active;
  var name=new TextBox{Text="Mi clave",Margin=new Thickness(0,8,0,0)};p.Children.Add(name);var secret=new PasswordBox{Margin=new Thickness(0,8,0,0)};p.Children.Add(secret);name.IsEnabled=secret.IsEnabled=!(running||busy);
  AddButton(p,"Añadir clave",()=>{if(!running&&!busy&&!string.IsNullOrWhiteSpace(secret.Password)){settings.Keys.Add(new(){Name=name.Text,Secret=secret.Password.Trim()});knownSecrets=knownSecrets.Concat(new[]{secret.Password.Trim()}).Distinct().ToArray();secret.Clear();list.Items.Refresh();settings.Save();}return Task.CompletedTask;});
 
- AddButton(p,"Eliminar seleccionada",()=>{if(!running&&!busy&&list.SelectedIndex>=0){settings.Keys.RemoveAt(list.SelectedIndex);settings.Active=0;list.Items.Refresh();settings.Save();}return Task.CompletedTask;});
+ AddButton(p,"Eliminar seleccionada",()=>{if(!running&&!busy&&list.SelectedIndex>=0){int deleted=list.SelectedIndex;settings.Keys.RemoveAt(deleted);settings.Active=0;if(settings.PreferredKey==deleted)settings.PreferredKey=-1;else if(settings.PreferredKey>deleted)settings.PreferredKey--;list.Items.Refresh();settings.Save();}return Task.CompletedTask;});
  TextBox Field(string label,string value){p.Children.Add(new TextBlock{Text=label,Margin=new Thickness(0,10,0,3)});var t=new TextBox{Text=value};p.Children.Add(t);return t;}
  var language=Field("Idioma",settings.Language);var color=Field("Color del puntero (#RRGGBB)",settings.Color);var model=Field("Modelo Gemini Live",settings.Model);
- var shortcut=Field("Atajo (pulsa la combinación aquí)","Ctrl+Alt+Space");uint mods=settings.Modifiers,key=settings.HotKey;
+ var shortcut=Field("Atajo (pulsa la combinación aquí)",panel.ShortcutText.Text.Split(" · ")[0]);uint mods=settings.Modifiers,key=settings.HotKey;
  shortcut.PreviewKeyDown+=(_,e)=>{e.Handled=true;var k=e.Key==System.Windows.Input.Key.System?e.SystemKey:e.Key;var m=System.Windows.Input.Keyboard.Modifiers;if(k is System.Windows.Input.Key.LeftCtrl or System.Windows.Input.Key.RightCtrl or System.Windows.Input.Key.LeftAlt or System.Windows.Input.Key.RightAlt or System.Windows.Input.Key.LeftShift or System.Windows.Input.Key.RightShift)return;mods=(uint)(((m&System.Windows.Input.ModifierKeys.Alt)!=0?1:0)|((m&System.Windows.Input.ModifierKeys.Control)!=0?2:0)|((m&System.Windows.Input.ModifierKeys.Shift)!=0?4:0));key=(uint)System.Windows.Input.KeyInterop.VirtualKeyFromKey(k);shortcut.Text=$"{m} + {k}";};
- AddButton(p,"Guardar",()=>{if(running||busy){System.Windows.MessageBox.Show("Para la sesión antes de editar ajustes.");return Task.CompletedTask;}try{_=(System.Windows.Media.Color)ColorConverter.ConvertFromString(color.Text);if(mods==0)throw new Exception("Usa Ctrl, Alt o Mayús en el atajo.");settings.Language=language.Text;settings.Color=color.Text;settings.Model=model.Text.Trim().Replace("models/","");settings.Modifiers=mods;settings.HotKey=key;settings.Save();ApplyColor();Register();if(hotkeyError.Length>0)throw new Exception(hotkeyError);w.Close();}catch(Exception ex){System.Windows.MessageBox.Show(ex.Message);}return Task.CompletedTask;});var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};refresh.Tick+=(_,_)=>list.Items.Refresh();refresh.Start();w.Closed+=(_,_)=>refresh.Stop();w.ShowDialog();
+ AddButton(p,"Guardar",()=>{if(running||busy){System.Windows.MessageBox.Show("Para la sesión antes de editar ajustes.");return Task.CompletedTask;}try{_=(System.Windows.Media.Color)ColorConverter.ConvertFromString(color.Text);if(mods==0)throw new Exception("Usa Ctrl, Alt o Mayús en el atajo.");if(mods==3&&key==27)throw new Exception("Ctrl+Alt+Esc está reservado para Parar todo.");settings.Language=language.Text;settings.Color=color.Text;settings.Model=model.Text.Trim().Replace("models/","");settings.Modifiers=mods;settings.HotKey=key;settings.Save();ApplyColor();Register();if(hotkeyError.Length>0)throw new Exception(hotkeyError);w.Close();}catch(Exception ex){System.Windows.MessageBox.Show(ex.Message);}return Task.CompletedTask;});var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};refresh.Tick+=(_,_)=>list.Items.Refresh();refresh.Start();w.Closed+=(_,_)=>refresh.Stop();w.ShowDialog();
  }
- void Quit(){Native.UnregisterHotKey(new WindowInteropHelper(panel).Handle,1);Native.UnregisterHotKey(new WindowInteropHelper(panel).Handle,2);live?.Dispose();capture.Dispose();tray?.Dispose();log.Add("Cierre","Aplicación cerrada");log.Dispose();Shutdown();}
 }

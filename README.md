@@ -2,38 +2,50 @@
 
 Asistente de voz para Windows 10/11, escrito en C# con .NET 8 y WPF, inspirado en [Skilly](https://github.com/tryskilly/skilly) y [Clicky](https://github.com/farzaa/clicky). Comparte pantalla con Gemini Live y puede señalar, mover el ratón o hacer un clic izquierdo según tu petición.
 
-**Versión preliminar:** compila para Windows x64 y pasa 68 comprobaciones de lógica. Todavía no se ha ejecutado en Windows ni probado una conversación real con Gemini. La captura GPU, audio, DPI y clics requieren validación en un equipo Windows.
+**Versión preliminar:** compila para Windows x64 y pasa 86 comprobaciones de lógica. Esta versión 0.5 todavía no se ha ejecutado en Windows ni probado con una conversación real de Gemini. La captura GPU, audio, DPI y clics requieren validación en un equipo Windows.
 
 ## Descargar y abrir, sin Terminal
 
-[Descargar SkillyWindows para Windows x64](https://github.com/polaca1/skilly-windows/raw/refs/heads/main/downloads/SkillyWindows-v4-Windows-x64.zip)
+[Descargar SkillyWindows para Windows x64](https://github.com/polaca1/skilly-windows/raw/refs/heads/main/downloads/SkillyWindows-v5-Windows-x64.zip)
 
 1. Extrae el ZIP y abre `SkillyWindows.exe`. Incluye .NET; no hace falta instalarlo. El ejecutable no tiene firma digital.
-2. En **Ajustes**, añade tus claves de Gemini API. La selección y rotación son automáticas.
-3. Elige un monitor y pulsa **Compartir pantalla**.
+2. En **Administrar claves y ajustes**, añade tus claves de Gemini API. En el selector **Clave de Gemini**, elige una principal o **Automática**; si falla, intentará otra.
+3. Elige un monitor e inicia la sesión. La pantalla se comparte continuamente a 1 fps, también en silencio. Si eliges otro monitor durante la sesión, cambia automáticamente. Al parar la sesión se detiene la captura.
 4. Pulsa **Iniciar conversación** o **Ctrl+Alt+Espacio** y habla. Usa auriculares.
-5. **Ctrl+Alt+Esc** detiene la sesión y el control. Para cerrar la aplicación, usa **Salir** en la bandeja del sistema.
+5. **Ctrl+Alt+Esc** detiene la sesión y el control. Usa **Parar todo** para detener voz, captura y acciones conservando la ventana y el registro. **Cerrar Skilly por completo** y la X cierran la aplicación y su bandeja. **Ocultar en bandeja** es la opción para mantenerla abierta.
 
 Requiere Windows 10 versión 2004 o posterior, o Windows 11, en x64.
 
+## Novedades de 0.5
+
+- Pantalla unida a la sesión: captura y envío continuos a 1 fps mientras está activa, independientes de la voz. Al parar o cerrar se detienen.
+- Interfaz WPF reorganizada: conversación, controles, selector de claves, modo y vista previa en paneles separados; parada y cierre completo siempre visibles.
+- Clave principal seleccionable y persistente, con rotación si falla y estado de la clave en uso. Cambiarla durante la conversación reconecta automáticamente, con un contexto nuevo.
+- Scroll real mediante `scroll_at`; las órdenes «pulsa», «dale a» y «abre» se describen como acciones de clic, sin sustituirlas por un puntero.
+- `get_context` informa de pantalla, edad/número de imagen, ventana activa, modo y cursor. `refresh_screen` obtiene una instantánea bajo demanda, incluso si la imagen de la sesión está desactualizada.
+- Clics, scroll y escritura intentan enviar una imagen posterior para que Gemini verifique el resultado. Un evento de entrada enviado ya no se presenta como prueba de que acertó el objetivo.
+- Una instancia por sesión de Windows. El cierre completo también intenta cerrar otras instancias identificadas como Skilly en esa misma sesión; no cierra otras aplicaciones.
+
+Estos cambios corrigen limitaciones observadas en una prueba de uso. La localización visual y la interpretación de voz siguen dependiendo del modelo; el registro no incluye capturas con las que reconstruir la posición real de los botones.
+
 ## Registrar y revisar conversaciones
 
-La versión 0.4 muestra **Nuestra conversación** con las transcripciones automáticas de tu voz y de la IA. La prioridad es poder revisar ejemplos reales de respuestas equivocadas antes de ajustar sus instrucciones.
+La ventana muestra **Conversación** con las transcripciones automáticas de tu voz y de la IA. La prioridad es poder revisar ejemplos reales de respuestas equivocadas antes de ajustar sus instrucciones.
 
 1. Habla con la app y reproduce el problema.
-2. Si responde mal, pulsa **Marcar aquí una respuesta incorrecta** para dejar un punto de referencia.
-3. Pulsa **Exportar conversación y diagnóstico** y guarda un JSON o TXT. El archivo incluye también funciones solicitadas, resultados, errores, modelo, instrucciones activas, cambios de clave y estado de captura.
+2. Si responde mal, pulsa **Marcar respuesta incorrecta** para dejar un punto de referencia.
+3. Pulsa **Exportar conversación** y guarda un JSON o TXT. El archivo incluye también funciones solicitadas, resultados, errores, modelo, instrucciones activas, cambios de clave y estado de captura.
 4. Revisa el archivo y adjúntalo al chat donde estás desarrollando la app para que se puedan analizar los fallos concretos.
 
 Los registros se guardan automáticamente en `%LOCALAPPDATA%\SkillyWindows\Logs`. La ventana muestra las últimas 500 entradas de la vista elegida; la exportación conserva todo el registro de esa ejecución. No se envían automáticamente, ni incluyen audio o imágenes. Las claves API configuradas se ocultan, pero la conversación y el texto escrito pueden contener datos personales. **Abrir carpeta de registros** permite recuperar una conversación anterior.
 
 Para escribir, pide por ejemplo «haz clic en el cuadro de búsqueda y escribe hola». La función `type_text` inserta hasta 4000 unidades UTF-16 por llamada y admite acentos y emojis. Se detiene si cambia la ventana activa, se pulsa una tecla modificadora, cambia a Solo señalar o se para la sesión. La app informa de una escritura parcial para que la IA no repita el texto completo.
 
-La captura ahora usa un único trabajador, recrea sus buffers al cambiar la resolución y vigila bloqueos para intentar recuperarse. El estado distingue una pausa por silencio de una captura activa. **Reiniciar captura** permite recuperarla manualmente. Estos cambios requieren prueba en Windows; los registros mostrarán si persiste el problema.
+La captura usa un único trabajador, recrea sus buffers al cambiar la resolución y vigila bloqueos para intentar recuperarse. Solo está activa durante una sesión, sin depender de si estás hablando. **Recuperar captura** permite recuperarla manualmente. Estos cambios requieren prueba en Windows; los registros mostrarán si persiste el problema.
 
 ## Cómo actúa
 
-Empieza en **Automático**: Gemini elige entre señalar, mover el ratón o hacer clic para cumplir tu petición. Puedes elegir cómo actúa por voz o mediante el desplegable.
+Empieza en **Automático**: Gemini elige entre señalar, mover el ratón, hacer clic, escribir o desplazar contenido para cumplir tu petición. Puedes elegir cómo actúa por voz o mediante el desplegable.
 
 | Petición | Comportamiento previsto |
 | --- | --- |
@@ -41,13 +53,14 @@ Empieza en **Automático**: Gemini elige entre señalar, mover el ratón o hacer
 | «Abre esa pestaña» | Mover el ratón y hacer clic |
 | «Solo señala, no hagas clic» | Restringir el control al puntero visual |
 | «Usa el puntero de color para hacer clic» | Clic en el objetivo y devolver el ratón a su posición |
+| «Haz scroll hacia abajo en el chat» | Desplazar contenido con la rueda sobre el área indicada |
 | «Vuelve a automático» | Permitir que Gemini elija de nuevo la función |
 
-La interpretación de la voz depende de Gemini. La aplicación valida los permisos del modo activo y las coordenadas antes de ejecutar acciones. Los objetivos se limitan al monitor compartido y requieren una imagen enviada en los últimos 15 segundos. Incluye escritura Unicode en el campo que tenga el foco, sin pulsar Enter. No incluye arrastre, clic derecho ni doble clic.
+La interpretación de la voz depende de Gemini. La aplicación valida los permisos del modo activo y las coordenadas antes de ejecutar acciones. Los objetivos se limitan al monitor compartido y requieren una imagen enviada en los últimos 15 segundos. Incluye escritura Unicode en el campo que tenga el foco, sin pulsar Enter. No incluye arrastre, clic derecho ni doble clic. Oculta Skilly en la bandeja para que su ventana no tape la aplicación destino.
 
 ## Captura, privacidad y claves
 
-- Windows.Graphics.Capture, JPEG de máximo 1280 píxeles de ancho y 1 imagen por segundo mientras se detecta voz, con 700 ms de margen.
+- Windows.Graphics.Capture, JPEG de máximo 1280 píxeles de ancho y hasta 1 imagen por segundo continuamente durante la sesión, también en silencio. No hay un modo de compartir independiente de la sesión. Detenerla libera la captura y cancela el envío.
 - Audio de entrada PCM a 16 kHz y de salida a 24 kHz mediante Gemini Live por WebSocket.
 - No se guardan grabaciones ni capturas en disco; sí se guarda el registro de texto y diagnóstico. La conversación envía audio e imágenes a Google.
 - Las claves se guardan en texto en `%LOCALAPPDATA%\SkillyWindows\settings.json`. Ese archivo no forma parte del repositorio ni del ejecutable; no lo compartas.
@@ -67,7 +80,7 @@ dotnet run --project PolicyChecks/PolicyChecks.csproj -c Release
 dotnet publish SkillyWindows/SkillyWindows.csproj -c Release -o dist
 ```
 
-Las pruebas comprueban permisos de modos, coordenadas, rotación y agotamiento de claves, clasificación de errores, registros y transcripciones, recuperación de captura y disposición de las estructuras Win64 del ratón. No sustituyen las pruebas de integración en Windows con Gemini.
+Las pruebas comprueban permisos de modos, coordenadas, rotación y agotamiento de claves, clasificación de errores, registros y transcripciones, recuperación de captura, signo y límites de la rueda, selección de clave principal, alcance del cierre de procesos y disposición de las estructuras Win64 de entrada. No sustituyen las pruebas de integración en Windows con Gemini.
 
 ## Referencias y dependencias
 

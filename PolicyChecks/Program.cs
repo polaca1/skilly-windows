@@ -59,4 +59,17 @@ try{
  Check(log.ToJson().Contains("Hola profe"),"Full conversation retained beyond UI tail");
  }
 }finally{if(Directory.Exists(directory))Directory.Delete(directory,true);}
+Check(ControlPolicy.InitialKey(-1,3)==0,"Automatic initial key");
+Check(ControlPolicy.InitialKey(2,3)==2,"Manual selection is tried first");
+Check(ControlPolicy.InitialKey(9,3)==0,"Deleted preferred key falls back");
+Check(ControlPolicy.SelectKey(3,ControlPolicy.InitialKey(2,3),new HashSet<int>{2})==0,"Selected key failure rotates to next and wraps");
+foreach(var mode in Enum.GetValues<ControlMode>())Check(ControlPolicy.Allows(mode,"scroll_at")== (mode!=ControlMode.Guide),"Scrolling blocked in Guide, enabled in action modes");
+Check(Native.WheelDelta("down",3)==-360,"Scroll down sign");
+Check(Native.WheelDelta("up",2)==240,"Scroll up sign");
+foreach(var (direction,steps) in new[]{("down",0),("up",9),("left",1)}){bool rejected=false;try{Native.WheelDelta(direction,steps);}catch(ArgumentException){rejected=true;}Check(rejected,"Invalid scroll rejected before movement");}
+Check(LifecyclePolicy.CanCloseOtherInstance(10,1,20,1,"SkillyWindows"),"Explicit exit includes other Skilly in same session");
+Check(!LifecyclePolicy.CanCloseOtherInstance(10,1,10,1,"SkillyWindows"),"Current process uses graceful shutdown");
+Check(!LifecyclePolicy.CanCloseOtherInstance(10,1,20,2,"SkillyWindows"),"Other Windows sessions excluded");
+Check(!LifecyclePolicy.CanCloseOtherInstance(10,1,20,1,"OtherApp"),"Other products excluded");
+Check(!LifecyclePolicy.CanCloseOtherInstance(10,1,20,1,null),"Unidentified process excluded");
 Console.WriteLine($"{checks} comprobaciones correctas.");

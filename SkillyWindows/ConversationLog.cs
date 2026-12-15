@@ -7,7 +7,7 @@ internal sealed class ConversationLog : IDisposable {
  readonly object gate=new(),diskGate=new();readonly List<LogEntry> entries=[];
  readonly Dictionary<string,long> partials=[];readonly Func<IEnumerable<string>> secrets;
  readonly System.Threading.Timer timer;long nextId;int dirty;bool disposed;string? lastError;
- public const string AppVersion="0.4.0";
+ public const string AppVersion="0.5.0";
  public string FilePath {get;}
  public string? LastError {get{lock(gate)return lastError;}}
  public event Action? Changed;

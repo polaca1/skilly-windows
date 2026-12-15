@@ -1,4 +1,4 @@
-SKILLY WINDOWS v3 · Windows 10 2004+ / Windows 11 x64
+SKILLY WINDOWS v4 (0.4.0) · Windows 10 2004+ / Windows 11 x64
 
 ABRIR SIN TERMINAL
 1. Extrae el ZIP y abre SkillyWindows.exe con doble clic. Es autónomo: no
@@ -11,6 +11,28 @@ ABRIR SIN TERMINAL
    También puedes elegir cómo actuar por voz o con el desplegable.
 5. Ctrl+Alt+Espacio inicia/para. Ctrl+Alt+Esc detiene sesión y control, incluso
    durante la conexión. Cerrar la ventana solo la oculta: usa Salir en la bandeja.
+
+REGISTRO DE CONVERSACIÓN (PRIORIDAD DE ESTA VERSIÓN)
+Nuestra conversación muestra lo que Gemini transcribe de tu voz y de su respuesta.
+Puedes marcar el momento de una respuesta incorrecta. Pulsa Exportar conversación
+y diagnóstico, guarda el JSON o TXT, revísalo y adjúntalo al chat para analizar
+qué entendió, qué respondió y qué acciones solicitó. No se envía automáticamente.
+Incluye instrucciones activas, modelo, funciones con argumentos, sus resultados,
+errores, estados de clave y captura. No incluye imágenes ni audio. Las claves API
+configuradas se ocultan; el texto de la conversación puede contener datos personales.
+Se guarda automáticamente en %LOCALAPPDATA%\SkillyWindows\Logs. Abrir carpeta
+de registros permite recuperar sesiones anteriores. La exportación conserva el
+registro completo de la ejecución; la vista muestra las últimas 500 entradas.
+
+ESCRITURA Y RECUPERACIÓN DE PANTALLA
+Pide “haz clic en ese campo y escribe hola”. type_text usa entrada Unicode
+(hasta 4000 unidades UTF-16 por llamada) sin simular Enter. No escribe dentro
+de Skilly. Se detiene si cambia la ventana, se pulsa una tecla modificadora o
+se para la sesión. Solo señalar bloquea también la escritura.
+La captura intenta recuperarse si deja de producir imágenes y recrea buffers
+al cambiar la resolución. Si se agota la recuperación, pulsa Reiniciar captura.
+El estado indica cuándo está pausada por silencio. Un bloqueo y sus reinicios
+quedan en el diagnóstico. La cola de envío de pantalla no acumula imágenes viejas.
 
 MODOS
 - Automático (predeterminado): Gemini elige señalar, mover o hacer clic según
@@ -32,7 +54,8 @@ voz depende de Gemini; puedes elegirlo directamente en la ventana.
 La app bloquea mover/hacer clic cuando el modo no lo permite. Solo permite
 objetivos del monitor compartido y exige una imagen enviada en los últimos 15 s.
 Si está desactualizada, habla para enviar una imagen nueva.
-No se han implementado escritura, arrastre, clic derecho ni doble clic.
+Escritura Unicode disponible con type_text, salvo en Solo señalar.
+No se han implementado arrastre, clic derecho ni doble clic.
 Windows puede bloquear los clics sobre ventanas con privilegios superiores.
 
 CLAVES AUTOMÁTICAS
@@ -62,7 +85,7 @@ Usa auriculares. El puntero y los clics usan coordenadas normalizadas 0..1000
 sobre la imagen del monitor compartido y se convierten a píxeles físicos.
 Reinicia la app si conectas/desconectas pantallas o cambias resolución/DPI.
 No ve el escritorio seguro (UAC), contenido protegido o pantallas bloqueadas.
-No se guardan grabaciones ni capturas en disco. Audio e imágenes se envían a Google
+No se guardan grabaciones ni capturas en disco. Sí se guarda texto y diagnóstico. Audio e imágenes se envían a Google
 al iniciar la conversación. La vista previa se queda local sin una sesión activa.
 
 AJUSTES

@@ -2,7 +2,7 @@ namespace SkillyWindows;
 internal enum ControlMode { Guide, Mouse, PointerClick, Auto }
 internal static class ControlPolicy {
  public static bool Allows(ControlMode mode,string action)=> action=="point_at"||
-  action=="move_mouse"&&(mode is ControlMode.Mouse or ControlMode.Auto)||action=="click_at"&&(mode is ControlMode.Mouse or ControlMode.PointerClick or ControlMode.Auto);
+  action=="move_mouse"&&(mode is ControlMode.Mouse or ControlMode.Auto)||(action=="click_at"||action=="type_text")&&(mode is ControlMode.Mouse or ControlMode.PointerClick or ControlMode.Auto);
  public static bool ValidPoint(double x,double y)=>double.IsFinite(x)&&double.IsFinite(y)&&x>=0&&x<=1000&&y>=0&&y<=1000;
  public static int SelectKey(int count,int start,ISet<int> attempted){for(int i=0;i<count;i++){int index=((start+i)%count+count)%count;if(!attempted.Contains(index))return index;}return -1;}
  public static bool ConfigurationError(string s)=>new[]{"NOT_FOUND","unsupported model","not supported","INVALID_ARGUMENT","404","1007"}.Any(x=>s.Contains(x,StringComparison.OrdinalIgnoreCase));

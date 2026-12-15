@@ -28,4 +28,35 @@ Check(ControlPolicy.ConfigurationError("404 NOT_FOUND model"),"Model errors stop
 Check(!ControlPolicy.ConfigurationError("429 RESOURCE_EXHAUSTED"),"Quota rotates");
 Check(System.Runtime.InteropServices.Marshal.SizeOf<Native.Input>()==40,"Win64 INPUT layout");
 Check(System.Runtime.InteropServices.Marshal.SizeOf<Native.MouseInput>()==32,"Win64 MOUSEINPUT layout");
+foreach(var mode in Enum.GetValues<ControlMode>())Check(ControlPolicy.Allows(mode,"type_text")== (mode!=ControlMode.Guide),"Typing permissions");
+Check(!ControlPolicy.Allows((ControlMode)99,"type_text"),"Invalid mode blocks typing");
+var keys=Native.TextInputs("á😀\r\n");
+Check(keys.Length==8,"Unicode, surrogate pair and normalized newline");
+Check(keys.All(k=>k.type==1&&k.value.keyboard.vk==0),"Unicode uses keyboard packets, not virtual Enter");
+for(int i=0;i<keys.Length;i+=2){Check(keys[i].value.keyboard.flags==4&&keys[i+1].value.keyboard.flags==6,"Down/up Unicode pairs");Check(keys[i].value.keyboard.scan==keys[i+1].value.keyboard.scan,"Matching Unicode down/up");}
+var now=DateTimeOffset.UtcNow;var health=new CaptureHealth();
+Check(health.Check(now.AddMinutes(2))==CaptureDecision.Wait,"Silent capture does not restart");
+health.Request(true,now);Check(health.Check(now.AddSeconds(7))==CaptureDecision.Wait,"Startup grace");
+Check(health.Check(now.AddSeconds(8))==CaptureDecision.Restart,"Stall restarts");
+Check(health.Check(now.AddSeconds(16))==CaptureDecision.Restart,"Retry two");
+Check(health.Check(now.AddSeconds(24))==CaptureDecision.Restart,"Retry three");
+Check(health.Check(now.AddSeconds(32))==CaptureDecision.Failed,"Recovery terminates after repeated failures");
+health.Frame(now.AddSeconds(33));Check(health.Check(now.AddSeconds(34))==CaptureDecision.Wait,"Successful frame restores health");
+health.Request(false,now);Check(health.Check(now.AddHours(1))==CaptureDecision.Wait,"Pauses ignored");
+health.Request(true,now.AddHours(1));Check(health.Check(now.AddHours(1).AddSeconds(2))==CaptureDecision.Wait,"Resume gets fresh grace");
+var directory=Path.Combine(Path.GetTempPath(),"skilly-checks-"+Guid.NewGuid());
+try{
+ using(var log=new ConversationLog(directory,()=>new[]{"secret-value","key with spaces"})){
+ log.Transcribe("Tú","Hola ",false);log.Transcribe("Tú","profe",true);log.Transcribe("IA","Dime",false);log.FinishTurn();log.Transcribe("IA","Otra respuesta",true);
+ using(var doc=System.Text.Json.JsonDocument.Parse(log.ToJson())){var events=doc.RootElement.GetProperty("events");Check(events.GetArrayLength()==3,"Streaming fragments merged per speaker");Check(events[0].GetProperty("Text").GetString()=="Hola profe","No words lost when merging");}
+ log.Add("Error","secret-value; key%20with%20spaces; https://example.test?key=unknown-key&x=1");
+ string exported=log.ToJson();Check(!exported.Contains("secret-value")&&!exported.Contains("key%20with%20spaces")&&!exported.Contains("unknown-key"),"Secrets redacted from export");
+ Check(!log.Render(false).Contains("Error:"),"Conversation view hides diagnostics");
+ using(var doc=System.Text.Json.JsonDocument.Parse("{\"inputTranscription\":{\"text\":\"hola\"},\"outputTranscription\":{\"text\":\"respuesta\"},\"modelTurn\":{\"parts\":[{\"inlineData\":{\"data\":\"audio-base64-not-for-log\"}}]}}")){var parts=LiveTranscriptions.Read(doc.RootElement).ToArray();Check(parts.Length==2&&parts[0].Role=="Tú"&&parts[1].Role=="IA","Both transcription roles read");Check(parts.All(p=>!p.Text.Contains("base64")),"Raw audio is never logged by parser");}
+ log.Save();Check(File.Exists(log.FilePath)&&!File.ReadAllText(log.FilePath).Contains("secret-value"),"Redacted log persists on disk");
+ var outputPath=Path.Combine(directory,"export.txt");log.Export(outputPath);Check(File.ReadAllText(outputPath).Contains("Hola profe"),"Readable text export");
+ for(int i=0;i<1100;i++)log.Add("Pantalla","frame");
+ Check(log.ToJson().Contains("Hola profe"),"Full conversation retained beyond UI tail");
+ }
+}finally{if(Directory.Exists(directory))Directory.Delete(directory,true);}
 Console.WriteLine($"{checks} comprobaciones correctas.");

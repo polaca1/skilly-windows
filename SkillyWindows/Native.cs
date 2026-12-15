@@ -1,10 +1,36 @@
 using System.Runtime.InteropServices;
 namespace SkillyWindows;
 internal static class Native {
+ [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
+ [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(nint hwnd,out uint process);
+ [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
+ [StructLayout(LayoutKind.Sequential)] internal struct KeyboardInput {public ushort vk,scan;public uint flags,time;public nuint extra;}
+ internal static Input[] TextInputs(string text){
+ var inputs=new List<Input>();
+ foreach(char c in text.Replace("\r\n","\n").Replace('\r','\n')){
+ inputs.Add(new Input{type=1,value=new InputUnion{keyboard=new KeyboardInput{scan=c,flags=4}}});
+ inputs.Add(new Input{type=1,value=new InputUnion{keyboard=new KeyboardInput{scan=c,flags=6}}});
+ }
+ return inputs.ToArray();
+ }
+ internal static bool ModifiersDown()=>new[]{0x10,0x11,0x12,0x5B,0x5C}.Any(k=>GetAsyncKeyState(k)<0);
+ internal static async Task<int> TypeText(string text,nint target,Func<bool> permitted){
+ var inputs=TextInputs(text);int sent=0;
+ while(sent<inputs.Length){
+ if(!permitted()||GetForegroundWindow()!=target||ModifiersDown())throw new InvalidOperationException($"Escritura detenida después de {sent/2} unidades de texto: cambió el foco, el modo o la sesión, o hay teclas modificadoras pulsadas. No repitas el texto completo automáticamente.");
+ int count=Math.Min(64,inputs.Length-sent);
+ // Do not yield halfway through a surrogate pair (emoji).
+ if(sent+count<inputs.Length&&char.IsHighSurrogate((char)inputs[sent+count-2].value.keyboard.scan))count-=2;
+ var batch=inputs.AsSpan(sent,count).ToArray();uint actual=SendInput((uint)batch.Length,batch,Marshal.SizeOf<Input>());
+ if(actual!=(uint)batch.Length){if(actual%2==1)SendInput(1,new[]{batch[(int)actual]},Marshal.SizeOf<Input>());throw new InvalidOperationException($"Windows no permitió completar la escritura ({(sent+actual)/2} unidades enviadas). No repitas el texto automáticamente.");}
+ sent+=count;await Task.Delay(12);
+ }
+ return sent/2;
+ }
  [DllImport("user32.dll", SetLastError=true)] internal static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] internal static extern bool GetCursorPos(out System.Drawing.Point point);
  [StructLayout(LayoutKind.Sequential)] internal struct MouseInput { public int dx,dy;public uint data,flags,time;public nuint extra; }
- [StructLayout(LayoutKind.Explicit)] internal struct InputUnion { [FieldOffset(0)] public MouseInput mouse; }
+ [StructLayout(LayoutKind.Explicit)] internal struct InputUnion { [FieldOffset(0)] public MouseInput mouse; [FieldOffset(0)] public KeyboardInput keyboard; }
  [StructLayout(LayoutKind.Sequential)] internal struct Input { public uint type;public InputUnion value; }
  [DllImport("user32.dll",SetLastError=true)] internal static extern uint SendInput(uint count,Input[] inputs,int size);
  internal static void Click(){

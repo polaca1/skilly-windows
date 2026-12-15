@@ -10,3 +10,8 @@ settings.json
 secrets.*
 
 !downloads/SkillyWindows-v3-Windows-x64.zip
+
+!downloads/SkillyWindows-v4-Windows-x64.zip
+Logs/
+conversation-*.json
+Skilly-diagnostico-*

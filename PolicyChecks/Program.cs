@@ -1,0 +1,31 @@
+using SkillyWindows;
+int checks=0;
+void Check(bool ok,string name){checks++;if(!ok)throw new Exception(name);}
+Check(!ControlPolicy.Allows((ControlMode)99,"click_at"),"Invalid modes cannot click");
+Check(ControlPolicy.Allows(ControlMode.Guide,"point_at"),"Guide points");
+Check(!ControlPolicy.Allows(ControlMode.Guide,"click_at"),"Guide blocks clicks");
+Check(!ControlPolicy.Allows(ControlMode.Guide,"move_mouse"),"Guide blocks real motion");
+Check(ControlPolicy.Allows(ControlMode.Mouse,"move_mouse"),"Mouse moves");
+Check(ControlPolicy.Allows(ControlMode.Mouse,"click_at"),"Mouse clicks");
+Check(ControlPolicy.Allows(ControlMode.PointerClick,"click_at"),"Pointer can click");
+Check(!ControlPolicy.Allows(ControlMode.PointerClick,"move_mouse"),"Pointer does not leave real mouse moved");
+Check(ControlPolicy.Allows(ControlMode.Auto,"point_at"),"Auto can point");
+Check(ControlPolicy.Allows(ControlMode.Auto,"move_mouse"),"Auto can move");
+Check(ControlPolicy.Allows(ControlMode.Auto,"click_at"),"Auto can click");
+foreach(var mode in Enum.GetValues<ControlMode>())Check(!ControlPolicy.Allows(mode,"unknown"),"Unknown tools blocked");
+Check(ControlPolicy.ValidPoint(0,1000),"Boundary normalized points");
+foreach(var bad in new[]{double.NaN,double.NegativeInfinity,double.PositiveInfinity,-1,1001})Check(!ControlPolicy.ValidPoint(bad,500)&&!ControlPolicy.ValidPoint(500,bad),"Invalid point rejected");
+var tried=new HashSet<int>();
+for(int i=0;i<3;i++){var selected=ControlPolicy.SelectKey(3,0,tried);Check(selected==i,"Automatic next key");tried.Add(selected);}
+Check(ControlPolicy.SelectKey(3,0,tried)==-1,"Exhaustion terminates");
+Check(ControlPolicy.SelectKey(0,0,tried)==-1,"Empty keys");
+Check(ControlPolicy.SelectKey(3,2,new HashSet<int>{2})==0,"Rotation wraps");
+Check(ControlPolicy.KeyStatus("429 RESOURCE_EXHAUSTED")=="Cuota agotada","Quota status");
+Check(ControlPolicy.KeyStatus("billing credit exhausted")=="Facturación / saldo","Billing status");
+Check(ControlPolicy.KeyStatus("API_KEY_INVALID 403")=="Clave rechazada","Auth status");
+Check(ControlPolicy.KeyStatus("connection reset")=="Conexión fallida","Network not misreported as quota");
+Check(ControlPolicy.ConfigurationError("404 NOT_FOUND model"),"Model errors stop futile rotation");
+Check(!ControlPolicy.ConfigurationError("429 RESOURCE_EXHAUSTED"),"Quota rotates");
+Check(System.Runtime.InteropServices.Marshal.SizeOf<Native.Input>()==40,"Win64 INPUT layout");
+Check(System.Runtime.InteropServices.Marshal.SizeOf<Native.MouseInput>()==32,"Win64 MOUSEINPUT layout");
+Console.WriteLine($"{checks} comprobaciones correctas.");

@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+dist/
+settings.json
+*.user
+*.pdb
+*.zip
+.env
+.env.*
+secrets.*

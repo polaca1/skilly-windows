@@ -1,0 +1,87 @@
+SKILLY WINDOWS v3 · Windows 10 2004+ / Windows 11 x64
+
+ABRIR SIN TERMINAL
+1. Extrae el ZIP y abre SkillyWindows.exe con doble clic. Es autónomo: no
+   requiere instalar .NET. Es un binario sin firma; Windows puede mostrar SmartScreen.
+2. En Ajustes y claves API, escribe un nombre y pega una clave de Gemini.
+   Pulsa Añadir clave. Repite con las demás. No necesitas elegir la clave activa.
+3. Elige el monitor y pulsa Compartir pantalla. Comprueba la vista previa local.
+4. Pulsa Iniciar conversación o Ctrl+Alt+Espacio y habla. La app empieza
+   en modo Automático: habla con naturalidad, Gemini elige la función necesaria.
+   También puedes elegir cómo actuar por voz o con el desplegable.
+5. Ctrl+Alt+Espacio inicia/para. Ctrl+Alt+Esc detiene sesión y control, incluso
+   durante la conexión. Cerrar la ventana solo la oculta: usa Salir en la bandeja.
+
+MODOS
+- Automático (predeterminado): Gemini elige señalar, mover o hacer clic según
+  tu petición y el contexto. No necesitas cambiar ajustes ni nombrar funciones.
+  “Explícame este botón” permite señalar; “abre esa pestaña” permite hacer clic.
+  No realiza acciones ajenas a la tarea que pides.
+- Solo señalar: dibuja el puntero de color, sin mover tu ratón ni hacer clic.
+  Ejemplo: “Solo señala dónde tengo que pulsar”.
+- Ratón real: puede mover el ratón y dar un clic izquierdo en el objetivo.
+  Ejemplo: “Usa mi ratón y haz clic en ese botón”.
+- Puntero de color con clics: señala el objetivo y hace un clic izquierdo;
+  el ratón real se desplaza para hacer el clic y vuelve a su posición anterior.
+  Ejemplo: “Usa el puntero de color para hacer clic y guiarme”.
+Decir “solo señala” o “no hagas clic” solicita una restricción persistente.
+Di “vuelve a automático” o “elige tú” para volver a permitir la selección libre.
+El modo se conserva al parar/reanudar, también al cambiar de clave.
+El modo activo se muestra en el desplegable. La interpretación de la orden por
+voz depende de Gemini; puedes elegirlo directamente en la ventana.
+La app bloquea mover/hacer clic cuando el modo no lo permite. Solo permite
+objetivos del monitor compartido y exige una imagen enviada en los últimos 15 s.
+Si está desactualizada, habla para enviar una imagen nueva.
+No se han implementado escritura, arrastre, clic derecho ni doble clic.
+Windows puede bloquear los clics sobre ventanas con privilegios superiores.
+
+CLAVES AUTOMÁTICAS
+Al iniciar una sesión se prueban en orden, empezando por la primera. Ante un
+fallo de conexión, autenticación, cuota o facturación se intenta la siguiente
+sin pedir intervención. Se conserva el estado de cada clave en la ventana
+principal y en Ajustes; la activa lleva un punto. Las claves que fallan se
+saltan durante esa sesión; al reiniciar una sesión se pueden volver a probar.
+Un error de modelo/configuración detiene la conexión, porque cambiar de clave
+no suele corregirlo. Si todas fallan, se informa y se detiene la sesión.
+Cada conexión tiene un límite de espera de 15 segundos.
+Cambiar de clave requiere abrir una sesión nueva de Gemini: puede haber una
+pausa y se pierde el contexto anterior. No se repite el audio pronunciado
+mientras reconecta. No es una continuidad de audio garantizada.
+La cuota suele ser por proyecto, no por clave: varias claves del mismo proyecto
+pueden fallar juntas. La API no expone aquí el saldo monetario restante.
+Las claves se guardan en texto en tu perfil local:
+%LOCALAPPDATA%\SkillyWindows\settings.json
+No compartas ese archivo. No se incluyen claves en el código ni en el paquete.
+Puedes consultar estados durante la sesión; para editar claves/ajustes, deténla.
+
+CAPTURA Y VOZ
+Windows.Graphics.Capture, JPEG de máximo 1280 px de ancho, máximo 1 imagen/s
+mientras se detecta voz, con 700 ms de margen. Entrada PCM 16 kHz, salida 24 kHz.
+La detección de voz usa nivel de audio; ruido o altavoces pueden activarla.
+Usa auriculares. El puntero y los clics usan coordenadas normalizadas 0..1000
+sobre la imagen del monitor compartido y se convierten a píxeles físicos.
+Reinicia la app si conectas/desconectas pantallas o cambias resolución/DPI.
+No ve el escritorio seguro (UAC), contenido protegido o pantallas bloqueadas.
+No se guardan grabaciones ni capturas en disco. Audio e imágenes se envían a Google
+al iniciar la conversación. La vista previa se queda local sin una sesión activa.
+
+AJUSTES
+Idioma español por defecto; color #RRGGBB; pulsa tu combinación en el campo
+Atajo. El modelo es editable; por defecto gemini-4-live. Su disponibilidad
+depende del proyecto/región y puede cambiar.
+
+VALIDACIÓN
+Compilado con .NET 8 para win-x64 en Linux. Pruebas automáticas de política de
+modos, rechazo de coordenadas inválidas, selección/agotamiento de claves,
+clasificación de fallos y estructura Win64 de entrada del ratón.
+No ejecutado en Windows ni conectado con claves reales de Gemini. No se ha
+verificado captura GPU, micrófono, multi-DPI ni inyección de clics en hardware.
+Esta es una versión para probar; no una versión validada en equipos Windows.
+
+REFERENCIAS
+https://github.com/tryskilly/skilly
+https://github.com/farzaa/clicky
+https://ai.google.dev/gemini-api/docs/live
+https://ai.google.dev/api/live
+Implementación nueva C#/WPF inspirada en el funcionamiento documentado de Skilly.
+Dependencia NAudio 2.2.1 (MIT); .NET y Windows SDK tienen sus licencias respectivas.

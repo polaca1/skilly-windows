@@ -1,6 +1,25 @@
 using System.Runtime.InteropServices;
 namespace SkillyWindows;
 internal static class Native {
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ [DllImport("user32.dll")] static extern bool AttachThreadInput(uint first,uint second,bool attach);
+ [DllImport("user32.dll")] static extern bool BringWindowToTop(nint hwnd);
+ [StructLayout(LayoutKind.Sequential)] struct Message {public nint Window;public uint Id;public nuint WParam;public nint LParam;public uint Time;public int X,Y;public uint Private;}
+ [DllImport("user32.dll",EntryPoint="PeekMessageW")] static extern bool PeekMessage(out Message message,nint hwnd,uint min,uint max,uint remove);
+ internal static void BringForeground(nint hwnd){
+ ShowWindowAsync(hwnd,9);if(SetForegroundWindow(hwnd)&&GetForegroundWindow()==hwnd)return;
+ PeekMessage(out _,0,0,0,0);uint current=GetCurrentThreadId(),foreground=GetWindowThreadProcessId(GetForegroundWindow(),out _),target=GetWindowThreadProcessId(hwnd,out _);bool joinedForeground=false,joinedTarget=false;
+ try{if(foreground!=0&&foreground!=current)joinedForeground=AttachThreadInput(current,foreground,true);if(target!=0&&target!=current&&target!=foreground)joinedTarget=AttachThreadInput(current,target,true);BringWindowToTop(hwnd);SetForegroundWindow(hwnd);}
+ finally{if(joinedTarget)AttachThreadInput(current,target,false);if(joinedForeground)AttachThreadInput(current,foreground,false);}
+ }
+
+ [DllImport("user32.dll")] internal static extern bool IsWindowVisible(nint hwnd);
+ [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(nint hwnd);
+ [DllImport("user32.dll")] internal static extern bool ShowWindowAsync(nint hwnd,int command);
+ [DllImport("user32.dll")] internal static extern nint WindowFromPoint(System.Drawing.Point point);
+ [DllImport("user32.dll")] internal static extern nint GetAncestor(nint hwnd,uint flags);
+ internal static string ForegroundProcess(){try{GetWindowThreadProcessId(GetForegroundWindow(),out var pid);return System.Diagnostics.Process.GetProcessById((int)pid).ProcessName;}catch{return "";}}
+
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(nint hwnd,System.Text.StringBuilder text,int count);
  internal static string ForegroundTitle(){var text=new System.Text.StringBuilder(512);GetWindowText(GetForegroundWindow(),text,text.Capacity);return text.ToString();}
  internal static int WheelDelta(string direction,int steps){if(steps<1||steps>8||direction is not ("up" or "down"))throw new ArgumentException("Desplazamiento inválido: up/down, 1..8 pasos");return (direction=="up"?1:-1)*120*steps;}

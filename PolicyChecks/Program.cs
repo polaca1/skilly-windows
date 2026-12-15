@@ -72,4 +72,119 @@ Check(!LifecyclePolicy.CanCloseOtherInstance(10,1,10,1,"SkillyWindows"),"Current
 Check(!LifecyclePolicy.CanCloseOtherInstance(10,1,20,2,"SkillyWindows"),"Other Windows sessions excluded");
 Check(!LifecyclePolicy.CanCloseOtherInstance(10,1,20,1,"OtherApp"),"Other products excluded");
 Check(!LifecyclePolicy.CanCloseOtherInstance(10,1,20,1,null),"Unidentified process excluded");
+// Chrome and Steam are deliberately given misleading titles: process identity wins.
+var chrome=new AppWindow("wc","Steam — página en Chrome","chrome",100,true,new Box(0,0,1000,800));
+var steam=new AppWindow("ws","Google Chrome","steam",200,false,new Box(0,0,1000,800));
+var edit=new UiNode("s1:e1","Buscar","Edit","search",true,false,false,"",["Value"],new Box(10,10,200,40));
+var chromeState=new DesktopObservation("s1",[chrome,steam],"wc",[edit],"chrome","Steam — página en Chrome");
+var steamState=chromeState with {ForegroundProcess="steam",ForegroundTitle="Google Chrome",WindowId="ws"};
+Check(ApplicationIdentity.ExplicitTarget("ve a Chrome")=="chrome","Chrome intent recognized");
+Check(ApplicationIdentity.Canonical("GOOGLE CHROME")=="chrome","Chrome alias recognized");
+Check(!ApplicationIdentity.AllowsWindow("chrome",steam),"A Steam window named Chrome is rejected");
+Check(ApplicationIdentity.AllowsWindow("chrome",chrome),"Chrome process remains Chrome with Steam in its title");
+Check(!ApplicationIdentity.NativeFocusVerified("chrome",steamState),"Wrong foreground app cannot verify Chrome");
+Check(ApplicationIdentity.NativeFocusVerified("chrome",chromeState),"Correct native foreground verifies Chrome");
+Check(AgentValidation.CurrentElement(chromeState,"s0:e1")==null,"Previous observation IDs rejected");
+string Status(string json)=>System.Text.Json.JsonDocument.Parse(json).RootElement.GetProperty("status").GetString()!;
+AgentRunner Runner(FakeDesktop desk,FakeBrain brain,Func<ControlMode>? currentMode=null)=>new(desk,brain,currentMode??(()=>ControlMode.Auto),_=>Task.FromResult<byte[]?>(null),()=>new Box(0,0,1000,800));
+{
+ var desk=new FakeDesktop(chromeState){OnCommand=c=>c.Operation=="open_app"?new("verified","Windows says Steam",true,steamState):new("observed","",true,chromeState)};var brain=new FakeBrain(new AgentDecision("done","Chrome opened"));using var runner=Runner(desk,brain);
+ string result=await runner.Run("ve a Steam","ve a Chrome",CancellationToken.None);
+ Check(Status(result)=="not_verified","Even a native reply claiming success cannot confirm Steam as Chrome");
+ Check(desk.Commands.Last().Text=="chrome","Microphone transcript overrides a wrong voice-model paraphrase");
+ Check(brain.Calls==0,"Simple app switching does not consume reasoning API calls");
+}
+{
+ var desk=new FakeDesktop(chromeState){OnCommand=c=>new(c.Operation=="open_app"?"verified":"observed","Chrome verified",true,chromeState)};var brain=new FakeBrain(new AgentDecision("done",""));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("ve a Chrome","ve a Chrome",CancellationToken.None))=="verified","Correct Chrome activation is accepted");
+}
+{
+ var desk=new FakeDesktop(chromeState);var brain=new FakeBrain(new AgentDecision("activate_window","voy a Chrome",WindowId:"ws"));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("en Chrome busca el botón","",CancellationToken.None))=="blocked","Planner selecting Steam for Chrome is blocked");
+ Check(desk.Commands.All(c=>c.Operation=="observe"),"Wrong app never receives input");
+}
+{
+ var desk=new FakeDesktop(chromeState);var brain=new FakeBrain(new AgentDecision("write_element","texto",WindowId:"wc",ElementId:"s0:e1",Text:"hola"));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("escribe hola","",CancellationToken.None))=="blocked","Stale element does not receive writing");
+}
+{
+ var secretState=chromeState with {Elements=[edit with {Password=true}]};var desk=new FakeDesktop(secretState);var brain=new FakeBrain(new AgentDecision("write_element","texto",WindowId:"wc",ElementId:edit.Id,Text:"hola"));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("escribe hola","",CancellationToken.None))=="blocked","Password control is excluded from automation");
+}
+{
+ ControlMode currentMode=ControlMode.Auto;var desk=new FakeDesktop(chromeState);var brain=new FakeBrain(new AgentDecision("invoke_element","clic",WindowId:"wc",ElementId:edit.Id)){OnDecide=()=>currentMode=ControlMode.Guide};using var runner=Runner(desk,brain,()=>currentMode);
+ Check(Status(await runner.Run("pulsa Buscar","",CancellationToken.None))=="blocked","Changing to Guide during planning blocks the action");
+ Check(desk.Commands.Count==1,"No input after mode restriction");
+}
+{
+ var desk=new FakeDesktop(chromeState);var brain=new FakeBrain(new AgentDecision("done","ya he escrito"));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("en Chrome escribe hola","",CancellationToken.None))=="not_verified","Model cannot declare writing completed just because Chrome has focus");
+}
+{
+ var desk=new FakeDesktop(chromeState){OnCommand=c=>c.Operation=="observe"?new("observed","",true,chromeState):new("uncertain","timeout; action may have applied",false,chromeState)};var brain=new FakeBrain(new AgentDecision("invoke_element","clic",WindowId:"wc",ElementId:edit.Id));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("pulsa Buscar","",CancellationToken.None))=="uncertain","Unknown outcome remains unknown");
+ Check(brain.Calls==1&&desk.Commands.Count==2,"Timed-out input is never automatically repeated");
+}
+{
+ var desk=new FakeDesktop(chromeState);var brain=new FakeBrain(new AgentDecision("invoke_element","clic",WindowId:"wc",ElementId:edit.Id)){WaitForCancellation=true};using var runner=Runner(desk,brain);var task=runner.Run("pulsa Buscar","",CancellationToken.None);
+ for(int i=0;i<100&&brain.Calls==0;i++)await Task.Delay(5);runner.CancelCurrent();
+ Check(Status(await task)=="cancelled","Stop cancels reasoning before an action");Check(desk.Stopped&&desk.Commands.Count==1,"Stop terminates automation helper without sending queued input");
+}
+{
+ var after=chromeState with{SnapshotId="s2",Elements=[edit with{Id="s2:e1",Value="hola"}]};var desk=new FakeDesktop(chromeState){OnCommand=c=>c.Operation=="observe"?new("observed","",true,chromeState):new("verified","Texto del control comprobado",true,after)};var brain=new FakeBrain(new AgentDecision("write_element","escribir",WindowId:"wc",ElementId:edit.Id,Text:"hola"),new AgentDecision("done","terminado",EvidenceElementId:"s2:e1"));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("escribe hola","",CancellationToken.None))=="verified","Verified writing plus fresh evidence permits completion");
+}
+var apiDir=Path.Combine(Path.GetTempPath(),"skilly-api-"+Guid.NewGuid());
+try{
+ var settings=new Settings{FileOverride=Path.Combine(apiDir,"settings.json"),Keys=[new(){Name="one",Secret="offline-key-one"},new(){Name="two",Secret="offline-key-two"}],ReasoningModel="gemini-4-hydrogen"};
+ using(var handler=new FakeHttp(System.Net.HttpStatusCode.TooManyRequests,System.Net.HttpStatusCode.OK))using(var http=new System.Net.Http.HttpClient(handler))using(var provider=new ReasoningClient(settings,http)){
+ var decision=await provider.Decide("observa",ControlMode.Auto,chromeState,[],null,CancellationToken.None);
+ Check(decision.Action=="done","Structured decision parsed; thought text ignored");
+ Check(handler.Requests.Select(r=>r.Key).SequenceEqual(new[]{"offline-key-one","offline-key-two"}),"Reasoning API rotates keys on quota");
+ Check(settings.Keys[0].ReasoningStatus=="Cuota agotada"&&settings.Keys[1].ReasoningStatus=="Disponible","Separate reasoning key states stored");
+ Check(handler.Requests.All(r=>r.Path.EndsWith("gemini-4-hydrogen:generateContent")),"Reasoning uses independent model endpoint");
+ using var payload=System.Text.Json.JsonDocument.Parse(handler.Requests.Last().Body);Check(payload.RootElement.GetProperty("generationConfig").TryGetProperty("responseJsonSchema",out _),"JSON schema sent to API");
+ }
+ using(var handler=new FakeHttp(System.Net.HttpStatusCode.BadRequest))using(var http=new System.Net.Http.HttpClient(handler))using(var provider=new ReasoningClient(settings,http)){
+ bool rejected=false;try{await provider.Decide("observa",ControlMode.Auto,chromeState,[],null,CancellationToken.None);}catch(Exception){rejected=true;}
+ Check(rejected&&handler.Requests.Count==1,"Invalid model/configuration is reported without cycling every key");
+ }
+ using(var handler=new FakeHttp(System.Net.HttpStatusCode.OK){DecisionJson="{\"action\":\"run_shell\",\"message\":\"bad\"}"})using(var http=new System.Net.Http.HttpClient(handler))using(var provider=new ReasoningClient(settings,http)){
+ bool rejected=false;try{await provider.Decide("observa",ControlMode.Auto,chromeState,[],null,CancellationToken.None);}catch(InvalidOperationException){rejected=true;}Check(rejected,"Unknown tool from provider is rejected");
+ }
+}finally{if(Directory.Exists(apiDir))Directory.Delete(apiDir,true);}
+{
+ using var queue=new VoiceToolQueue();int executions=0;var release=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+ var first=queue.Run("same",async ct=>{Interlocked.Increment(ref executions);return await release.Task.WaitAsync(ct);},CancellationToken.None);
+ var duplicate=queue.Run("same",_=>Task.FromResult("must not execute"),CancellationToken.None);release.SetResult("once");
+ Check(await first=="once"&&await duplicate=="once"&&executions==1,"Duplicate voice tool IDs execute exactly once, including while pending");
+}
+{
+ using var queue=new VoiceToolQueue();var entered=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);int actions=0;
+ var old=queue.Run("old",async ct=>{entered.SetResult(true);await Task.Delay(Timeout.Infinite,ct);actions++;return "never";},CancellationToken.None);
+ await entered.Task;queue.Cancel(new[]{"old"});bool cancelled=false;try{await old;}catch(OperationCanceledException){cancelled=true;}
+ Check(cancelled&&actions==0,"Server cancellation stops pending action without blocking transcript reception");
+ Check(await queue.Run("next",_=>Task.FromResult("new task"),CancellationToken.None)=="new task","A new user task runs after the old one cancels");
+}
+{
+ var desk=new FakeDesktop(chromeState);var brain=new FakeBrain(new AgentDecision("visual_click","clic",WindowId:"wc",X:500,Y:500));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("pulsa ese botón","",CancellationToken.None))=="blocked"&&desk.Commands.Count==1,"Visual clicking is blocked when no actual image was provided");
+}
+Check(AgentValidation.Supported("move_pointer")&&AgentValidation.Mutating("move_pointer"),"Pointer motion is supported as a real action");
+{
+ var desk=new FakeDesktop(chromeState){OnCommand=c=>c.Operation=="observe"?new("observed","",true,chromeState):new("verified","Posición de cursor comprobada",true,chromeState,new Box(499,399,1,1))};
+ var brain=new FakeBrain(new AgentDecision("move_pointer","mover",WindowId:"wc",X:500,Y:500),new AgentDecision("done","movido"));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("mueve el ratón hacia abajo","",CancellationToken.None))=="verified","Native cursor verification permits completing a movement");
+}
+{
+ var desk=new FakeDesktop(chromeState);var brain=new FakeBrain(new AgentDecision("move_pointer","mover",WindowId:"wc",X:500,Y:500));using var runner=Runner(desk,brain,()=>ControlMode.Guide);
+ Check(Status(await runner.Run("mueve el ratón","",CancellationToken.None))=="blocked"&&desk.Commands.Count==1,"Guide blocks physical cursor movement");
+}
+{
+ int writes=0,applied=0;var refreshed=chromeState with{SnapshotId="s2",Elements=[edit with{Id="s2:e1"}]};var final=chromeState with{SnapshotId="s3",Elements=[edit with{Id="s3:e1",Value="hola"}]};
+ var desk=new FakeDesktop(chromeState){OnCommand=c=>{if(c.Operation=="observe")return new("observed","",true,chromeState);if(++writes==1)return new("stale","No input sent; refreshed",false,refreshed);applied++;return new("verified","Texto comprobado",true,final);}};
+ var brain=new FakeBrain(new AgentDecision("write_element","escribir",WindowId:"wc",ElementId:"s1:e1",Text:"hola"),new AgentDecision("write_element","relocalizar",WindowId:"wc",ElementId:"s2:e1",Text:"hola"),new AgentDecision("done","hecho",EvidenceElementId:"s3:e1"));using var runner=Runner(desk,brain);
+ Check(Status(await runner.Run("escribe hola","",CancellationToken.None))=="verified","A native stale precondition may refresh and replan");
+ Check(writes==2&&applied==1,"Safe stale retry applies text only once, unlike an uncertain result");
+}
 Console.WriteLine($"{checks} comprobaciones correctas.");

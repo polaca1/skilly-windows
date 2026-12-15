@@ -1,4 +1,4 @@
-SKILLY WINDOWS v5 (0.5.0) · Windows 10 2004+ / Windows 11 x64
+SKILLY WINDOWS v6 (0.6.0) · Windows 10 2004+ / Windows 11 x64
 
 ABRIR SIN TERMINAL
 1. Extrae el ZIP y abre SkillyWindows.exe con doble clic. Es autónomo: no
@@ -19,6 +19,27 @@ ABRIR SIN TERMINAL
    Cerrar Skilly por completo o la X cierran la aplicación; no la dejan en
    segundo plano. Ocultar en bandeja la mantiene abierta de forma explícita.
 
+CEREBRO SEPARADO Y CONTROL POR NOMBRE
+Gemini Live escucha y habla; delega las tareas al cerebro y al controlador.
+Para “ve a Chrome”, se identifica chrome.exe y se comprueba el proceso activo.
+Steam no se acepta como Chrome por el título o por un clic. Estas órdenes
+simples no llaman al modelo de razonamiento. Las tareas complejas usan UI
+Automation para localizar controles y actuar sobre nombres e identificadores
+vigentes. Los campos protegidos se excluyen y los controles caducados se rechazan.
+El selector Cerebro de decisiones permite Hydrogen, Carbon o Neon. Hydrogen
+es el predeterminado y dispone de nivel gratuito sujeto al proyecto y su cuota.
+En un proyecto de pago puede facturarse. Carbon/Neon son de pago. No se cambia
+a un modelo de pago automáticamente al agotarse la cuota de Hydrogen.
+Se utilizan las mismas claves de Gemini; el estado de voz y cerebro es separado.
+Hay hasta siete decisiones por tarea y un límite de 100 s. Se verifican valores,
+proceso activo y desplazamientos cuando las aplicaciones exponen esas propiedades.
+Un resultado incierto se comunica y no se repite ciegamente. La voz debe leer el
+resultado comprobado, sin inventar una finalización. Puedes marcar/exportar errores.
+El auxiliar de accesibilidad es otro proceso Skilly mientras se usa el control;
+se termina al parar/cerrar o si se bloquea. No se matan navegadores u otras apps
+abiertas por el usuario. Las cancelaciones de funciones de Live interrumpen la tarea.
+La pantalla sigue compartida continuamente durante la sesión, también en silencio.
+
 REGISTRO DE CONVERSACIÓN (PRIORIDAD DE ESTA VERSIÓN)
 Conversación muestra lo que Gemini transcribe de tu voz y de su respuesta.
 Puedes marcar el momento de una respuesta incorrecta. Pulsa Exportar conversación, guarda el JSON o TXT, revísalo y adjúntalo al chat para analizar
@@ -31,14 +52,13 @@ de registros permite recuperar sesiones anteriores. La exportación conserva el
 registro completo de la ejecución; la vista muestra las últimas 500 entradas.
 
 ESCRITURA Y RECUPERACIÓN DE PANTALLA
-Pide “haz clic en ese campo y escribe hola”. type_text usa entrada Unicode
-(hasta 4000 unidades UTF-16 por llamada) sin simular Enter. No escribe dentro
-de Skilly. Se detiene si cambia la ventana, se pulsa una tecla modificadora o
-se para la sesión. Solo señalar bloquea también la escritura.
+Pide “en Chrome escribe hola en ese campo”. Se utiliza el patrón de valor del
+control y se comprueba el texto. Los Edit compatibles pueden recibir Unicode
+con foco comprobado. No se pulsa Enter. No se escribe en campos de contraseña,
+y no se promete una sustitución de texto si el proveedor no la permite.
 La captura intenta recuperarse si deja de producir imágenes y recrea buffers
-al cambiar la resolución. Si se agota la recuperación, pulsa Recuperar captura.
-El estado indica si la captura de la sesión está activa o detenida. Un bloqueo y sus reinicios
-quedan en el diagnóstico. La cola de envío de pantalla no acumula imágenes viejas.
+al cambiar la resolución. Recuperar captura permite reiniciarla manualmente.
+El registro incluye las decisiones y resultados nativos, no audio ni imágenes.
 
 MODOS
 - Automático (predeterminado): Gemini elige señalar, mover o hacer clic según
@@ -62,7 +82,7 @@ objetivos del monitor compartido y exige una imagen enviada en los últimos 15 s
 Si está desactualizada, Gemini puede solicitar refresh_screen. Tras clics,
 scroll y escritura se intenta enviar una imagen posterior para verificarlos.
 El desplazamiento por una ventana usa scroll_at, no move_mouse.
-Escritura Unicode disponible con type_text, salvo en Solo señalar.
+Escritura mediante controles accesibles, salvo en Solo señalar.
 No se han implementado arrastre, clic derecho ni doble clic.
 Windows puede bloquear los clics sobre ventanas con privilegios superiores.
 
@@ -109,8 +129,8 @@ VALIDACIÓN
 Compilado con .NET 8 para win-x64 en Linux. Pruebas automáticas de política de
 modos, rechazo de coordenadas inválidas, selección/agotamiento de claves,
 clasificación de fallos y estructura Win64 de entrada del ratón.
-Esta versión 0.5 no se ha ejecutado en Windows ni conectado con claves reales
-de Gemini durante su desarrollo. Compilación y 86 comprobaciones correctas. No se ha
+Esta versión 0.6 no se ha ejecutado en Windows ni conectado con claves reales
+de Gemini durante su desarrollo. Compilación y 125 comprobaciones correctas. No se ha
 verificado captura GPU, micrófono, multi-DPI ni inyección de clics en hardware.
 Esta es una versión para probar; no una versión validada en equipos Windows.
 

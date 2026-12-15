@@ -7,7 +7,7 @@ internal sealed class ConversationLog : IDisposable {
  readonly object gate=new(),diskGate=new();readonly List<LogEntry> entries=[];
  readonly Dictionary<string,long> partials=[];readonly Func<IEnumerable<string>> secrets;
  readonly System.Threading.Timer timer;long nextId;int dirty;bool disposed;string? lastError;
- public const string AppVersion="0.5.0";
+ public const string AppVersion="0.6.0";
  public string FilePath {get;}
  public string? LastError {get{lock(gate)return lastError;}}
  public event Action? Changed;
@@ -33,7 +33,7 @@ internal sealed class ConversationLog : IDisposable {
  return Regex.Replace(text,@"([?&](?:key|api_key)=)[^&\s""']+","$1[clave oculta]",RegexOptions.IgnoreCase);
  }
  LogEntry[] Snapshot(){lock(gate)return entries.Select(e=>e with{Text=Redact(e.Text)}).ToArray();}
- public string Render(bool diagnostic=true,int maxEntries=500)=>string.Join(Environment.NewLine,Snapshot().Where(e=>diagnostic||e.Kind is "Tú" or "IA").TakeLast(maxEntries).Select(e=>$"[{e.Time:HH:mm:ss}] {e.Kind}: {e.Text}"));
+ public string Render(bool diagnostic=true,int maxEntries=500)=>string.Join(Environment.NewLine,Snapshot().Where(e=>diagnostic||e.Kind is "Tú" or "IA" or "Resultado").TakeLast(maxEntries).Select(e=>$"[{e.Time:HH:mm:ss}] {e.Kind}: {e.Text}"));
  public string ToJson()=>JsonSerializer.Serialize(new{schemaVersion=1,appVersion=AppVersion,exportedAt=DateTimeOffset.Now,events=Snapshot()},new JsonSerializerOptions{WriteIndented=true});
  public void Export(string path){lock(diskGate)File.WriteAllText(path,Path.GetExtension(path).Equals(".txt",StringComparison.OrdinalIgnoreCase)?Render(true,int.MaxValue):ToJson(),new System.Text.UTF8Encoding(false));}
  public void Save(){lock(diskGate){try{Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);var temp=FilePath+".tmp";File.WriteAllText(temp,ToJson(),new System.Text.UTF8Encoding(false));File.Move(temp,FilePath,true);lock(gate)lastError=null;}catch(Exception e){lock(gate)lastError=e.Message;}}}

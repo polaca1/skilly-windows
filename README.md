@@ -2,11 +2,11 @@
 
 Asistente de voz para Windows 10/11, escrito en C# con .NET 8 y WPF, inspirado en [Skilly](https://github.com/tryskilly/skilly) y [Clicky](https://github.com/farzaa/clicky). Comparte pantalla con Gemini Live y puede señalar, mover el ratón o hacer un clic izquierdo según tu petición.
 
-**Versión preliminar:** compila para Windows x64 y pasa 86 comprobaciones de lógica. Esta versión 0.5 todavía no se ha ejecutado en Windows ni probado con una conversación real de Gemini. La captura GPU, audio, DPI y clics requieren validación en un equipo Windows.
+**Versión preliminar:** compila para Windows x64 y pasa 125 comprobaciones de lógica. Esta versión 0.6 todavía no se ha ejecutado en Windows ni probado con una conversación real de Gemini. La captura GPU, audio, DPI y clics requieren validación en un equipo Windows.
 
 ## Descargar y abrir, sin Terminal
 
-[Descargar SkillyWindows para Windows x64](https://github.com/polaca1/skilly-windows/raw/refs/heads/main/downloads/SkillyWindows-v5-Windows-x64.zip)
+[Descargar SkillyWindows para Windows x64](https://github.com/polaca1/skilly-windows/raw/refs/heads/main/downloads/SkillyWindows-v6-Windows-x64.zip)
 
 1. Extrae el ZIP y abre `SkillyWindows.exe`. Incluye .NET; no hace falta instalarlo. El ejecutable no tiene firma digital.
 2. En **Administrar claves y ajustes**, añade tus claves de Gemini API. En el selector **Clave de Gemini**, elige una principal o **Automática**; si falla, intentará otra.
@@ -16,17 +16,31 @@ Asistente de voz para Windows 10/11, escrito en C# con .NET 8 y WPF, inspirado e
 
 Requiere Windows 10 versión 2004 o posterior, o Windows 11, en x64.
 
-## Novedades de 0.5
+## Arquitectura nueva en 0.6
 
-- Pantalla unida a la sesión: captura y envío continuos a 1 fps mientras está activa, independientes de la voz. Al parar o cerrar se detienen.
-- Interfaz WPF reorganizada: conversación, controles, selector de claves, modo y vista previa en paneles separados; parada y cierre completo siempre visibles.
-- Clave principal seleccionable y persistente, con rotación si falla y estado de la clave en uso. Cambiarla durante la conversación reconecta automáticamente, con un contexto nuevo.
-- Scroll real mediante `scroll_at`; las órdenes «pulsa», «dale a» y «abre» se describen como acciones de clic, sin sustituirlas por un puntero.
-- `get_context` informa de pantalla, edad/número de imagen, ventana activa, modo y cursor. `refresh_screen` obtiene una instantánea bajo demanda, incluso si la imagen de la sesión está desactualizada.
-- Clics, scroll y escritura intentan enviar una imagen posterior para que Gemini verifique el resultado. Un evento de entrada enviado ya no se presenta como prueba de que acertó el objetivo.
-- Una instancia por sesión de Windows. El cierre completo también intenta cerrar otras instancias identificadas como Skilly en esa misma sesión; no cierra otras aplicaciones.
+La voz de Gemini Live delega las tareas a un controlador independiente. Ya no decide directamente las coordenadas de cada clic.
 
-Estos cambios corrigen limitaciones observadas en una prueba de uso. La localización visual y la interpretación de voz siguen dependiendo del modelo; el registro no incluye capturas con las que reconstruir la posición real de los botones.
+1. **Identidad nativa de aplicaciones.** Para órdenes como «ve a Chrome», busca el proceso `chrome.exe`, activa su ventana y comprueba el proceso en primer plano. Una ventana de Steam titulada «Google Chrome» no pasa la verificación. Si Chrome está ausente no se abre otra aplicación como sustituto. Estas órdenes sencillas no consumen una petición al modelo de razonamiento.
+2. **UI Automation.** Las tareas complejas reciben ventanas, controles, nombres, estados, valores no protegidos e identificadores de la observación actual. Se prefiere activar ventanas, invocar controles, editar campos y desplazar contenedores mediante sus patrones de accesibilidad. Los identificadores caducados y los campos de contraseña se bloquean.
+3. **Cerebro separado.** El selector permite elegir `gemini-4-hydrogen` (predeterminado), `gemini-4-carbon` o `gemini-4-neon`; también se puede escribir otro modelo compatible en ajustes. La voz conserva el modelo Live. Se usan tus claves de Gemini, con estados y rotación separados para voz y cerebro.
+4. **Comprobación de resultados.** El controlador comprueba el proceso activo, los cambios de valor y el desplazamiento cuando el proveedor los expone. Un clic enviado no demuestra que la tarea esté completa. Los resultados sin prueba se devuelven como no verificados; un resultado incierto no se repite automáticamente.
+5. **Interrupción y cierre.** El lector de voz sigue recibiendo transcripciones y cancelaciones mientras se ejecuta una tarea. Las funciones duplicadas tienen un único resultado. La accesibilidad se ejecuta en un proceso auxiliar que se cancela al parar/cerrar o si se bloquea, sin cerrar aplicaciones que el usuario haya abierto.
+
+La tarea usa hasta siete decisiones y un límite de tiempo de 100 segundos. Las capturas siguen a 1 fps durante la sesión y sirven de apoyo al cerebro. El clic por coordenadas se limita a la ventana/aplicación correctas y exige una captura actual. Algunas interfaces dibujadas a medida no exponen controles útiles; el sistema puede pedir ayuda o dejar el resultado sin verificar.
+
+### Modelos y nivel gratuito
+
+Según la [tarifa oficial consultada](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen), Hydrogen dispone de nivel gratuito con límites. Depende de la región, el proyecto, su nivel de facturación y la cuota disponible: una clave creada gratis no garantiza uso gratuito en un proyecto de pago. Carbon y Neon requieren facturación. No hay cambio automático a un modelo de pago cuando Hydrogen agota cuota. Cada decisión compleja añade una llamada de razonamiento, además de la sesión Live.
+
+No se ha medido una mejora comparativa de los modelos en esta aplicación ni se ha probado esta versión en Windows con claves reales. Las 125 comprobaciones usan casos simulados de control y HTTP; no sustituyen la prueba real de UI Automation, voz y visión en Windows.
+
+### Primera prueba recomendada
+
+1. Cierra la versión anterior desde la bandeja y abre el ejecutable nuevo.
+2. Añade/selecciona tus claves, deja Hydrogen como cerebro y elige monitor.
+3. Inicia la sesión con Chrome y Steam abiertos y di «ve a Chrome». El registro **Resultado** debe indicar que Windows confirmó `chrome.exe` en primer plano. Si Windows no permite el cambio, se informa del fallo.
+4. Prueba «en Chrome pulsa [etiqueta visible]» y una escritura en un campo normal. No uses campos de contraseña para la prueba.
+5. Pulsa **Parar todo** durante una tarea: el auxiliar y las acciones pendientes deben detenerse. **Cerrar Skilly por completo** cierra también la bandeja. Puedes exportar el registro si algo no coincide.
 
 ## Registrar y revisar conversaciones
 
@@ -34,12 +48,12 @@ La ventana muestra **Conversación** con las transcripciones automáticas de tu 
 
 1. Habla con la app y reproduce el problema.
 2. Si responde mal, pulsa **Marcar respuesta incorrecta** para dejar un punto de referencia.
-3. Pulsa **Exportar conversación** y guarda un JSON o TXT. El archivo incluye también funciones solicitadas, resultados, errores, modelo, instrucciones activas, cambios de clave y estado de captura.
+3. Pulsa **Exportar conversación** y guarda un JSON o TXT. El archivo incluye decisiones del cerebro, observaciones de accesibilidad, proceso activo, resultados comprobados, errores, modelos, instrucciones, cambios de clave y estado de captura.
 4. Revisa el archivo y adjúntalo al chat donde estás desarrollando la app para que se puedan analizar los fallos concretos.
 
 Los registros se guardan automáticamente en `%LOCALAPPDATA%\SkillyWindows\Logs`. La ventana muestra las últimas 500 entradas de la vista elegida; la exportación conserva todo el registro de esa ejecución. No se envían automáticamente, ni incluyen audio o imágenes. Las claves API configuradas se ocultan, pero la conversación y el texto escrito pueden contener datos personales. **Abrir carpeta de registros** permite recuperar una conversación anterior.
 
-Para escribir, pide por ejemplo «haz clic en el cuadro de búsqueda y escribe hola». La función `type_text` inserta hasta 4000 unidades UTF-16 por llamada y admite acentos y emojis. Se detiene si cambia la ventana activa, se pulsa una tecla modificadora, cambia a Solo señalar o se para la sesión. La app informa de una escritura parcial para que la IA no repita el texto completo.
+Para escribir, pide por ejemplo «en Chrome escribe hola en el cuadro de búsqueda». El cerebro localiza un campo editable y utiliza `ValuePattern` cuando está disponible, comprobando el valor resultante. En controles Edit compatibles puede insertar Unicode con el foco comprobado. No se pulsa Enter ni se escribe en campos de contraseña; una sustitución que no pueda hacerse de forma fiable se rechaza. Los límites son 4000 unidades UTF-16 por llamada.
 
 La captura usa un único trabajador, recrea sus buffers al cambiar la resolución y vigila bloqueos para intentar recuperarse. Solo está activa durante una sesión, sin depender de si estás hablando. **Recuperar captura** permite recuperarla manualmente. Estos cambios requieren prueba en Windows; los registros mostrarán si persiste el problema.
 
@@ -56,7 +70,7 @@ Empieza en **Automático**: Gemini elige entre señalar, mover el ratón, hacer 
 | «Haz scroll hacia abajo en el chat» | Desplazar contenido con la rueda sobre el área indicada |
 | «Vuelve a automático» | Permitir que Gemini elija de nuevo la función |
 
-La interpretación de la voz depende de Gemini. La aplicación valida los permisos del modo activo y las coordenadas antes de ejecutar acciones. Los objetivos se limitan al monitor compartido y requieren una imagen enviada en los últimos 15 segundos. Incluye escritura Unicode en el campo que tenga el foco, sin pulsar Enter. No incluye arrastre, clic derecho ni doble clic. Oculta Skilly en la bandeja para que su ventana no tape la aplicación destino.
+La interpretación de la voz depende de Gemini. La aplicación valida los permisos del modo activo y las coordenadas antes de ejecutar acciones. Los objetivos se limitan al monitor compartido y requieren una imagen enviada en los últimos 15 segundos. Incluye escritura en campos editables identificados, sin pulsar Enter. No incluye arrastre, clic derecho, doble clic ni ejecución arbitraria de comandos. Oculta Skilly en la bandeja para que su ventana no tape la aplicación destino.
 
 ## Captura, privacidad y claves
 
@@ -80,7 +94,7 @@ dotnet run --project PolicyChecks/PolicyChecks.csproj -c Release
 dotnet publish SkillyWindows/SkillyWindows.csproj -c Release -o dist
 ```
 
-Las pruebas comprueban permisos de modos, coordenadas, rotación y agotamiento de claves, clasificación de errores, registros y transcripciones, recuperación de captura, signo y límites de la rueda, selección de clave principal, alcance del cierre de procesos y disposición de las estructuras Win64 de entrada. No sustituyen las pruebas de integración en Windows con Gemini.
+Las pruebas comprueban los permisos, registros, paquetes de entrada, selección/rotación de claves, HTTP de razonamiento y casos simulados de agente: Chrome frente a Steam con títulos engañosos, controles caducados/protegidos, modo Guide, cancelación, llamadas duplicadas, resultados inciertos y evidencias de finalización. No sustituyen las pruebas de integración en Windows con Gemini.
 
 ## Referencias y dependencias
 

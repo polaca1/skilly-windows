@@ -6,7 +6,7 @@ Asistente de voz para Windows 10/11, escrito en C# con .NET 8 y WPF, inspirado e
 
 ## Descargar y abrir, sin Terminal
 
-[Descargar SkillyWindows para Windows x64](https://github.com/polaca1/skilly-windows/releases/download/v0.3.0/SkillyWindows-v3-Windows-x64.zip)
+[Descargar SkillyWindows para Windows x64](https://github.com/polaca1/skilly-windows/raw/refs/heads/main/downloads/SkillyWindows-v3-Windows-x64.zip)
 
 1. Extrae el ZIP y abre `SkillyWindows.exe`. Incluye .NET; no hace falta instalarlo. El ejecutable no tiene firma digital.
 2. En **Ajustes**, añade tus claves de Gemini API. La selección y rotación son automáticas.

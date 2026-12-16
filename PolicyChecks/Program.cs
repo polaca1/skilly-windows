@@ -1,4 +1,14 @@
 using SkillyWindows;
+// The same production pipe client launches this executable as a real helper during integration checks.
+if(args.Length>=4&&args[0]=="--automation-worker"){
+ int parent=int.Parse(args[1]);string behavior=Environment.GetEnvironmentVariable("SKILLY_TEST_WORKER")??"normal";
+ if(behavior=="bootstrap-crash"){var error=new InvalidOperationException("synthetic-startup-failure");WorkerDiagnostics.SaveFailure(args[3],error);Console.Error.WriteLine("synthetic-stderr-before-ready");Environment.ExitCode=73;return;}
+ try{await AutomationPipeHost.Run(parent,args[2],()=>command=>{
+ if(command.Operation=="crash_read"){WorkerDiagnostics.SaveFailure(args[3],new InvalidOperationException("synthetic-controller-crash"));Console.Error.WriteLine("synthetic-native-stderr");Environment.Exit(37);}
+ if(command.Operation=="sleep_read"||command.Operation=="invoke_element")Thread.Sleep(30000);
+ return new AutomationReply("observed",command.Text??"IPC listo",true);
+ },version:behavior=="wrong-version"?"0.0.0":null);}catch(Exception e){WorkerDiagnostics.SaveFailure(args[3],e);Environment.ExitCode=71;}return;
+}
 int checks=0;
 void Check(bool ok,string name){checks++;if(!ok)throw new Exception(name);}
 Check(!ControlPolicy.Allows((ControlMode)99,"click_at"),"Invalid modes cannot click");
@@ -186,5 +196,53 @@ Check(AgentValidation.Supported("move_pointer")&&AgentValidation.Mutating("move_
  var brain=new FakeBrain(new AgentDecision("write_element","escribir",WindowId:"wc",ElementId:"s1:e1",Text:"hola"),new AgentDecision("write_element","relocalizar",WindowId:"wc",ElementId:"s2:e1",Text:"hola"),new AgentDecision("done","hecho",EvidenceElementId:"s3:e1"));using var runner=Runner(desk,brain);
  Check(Status(await runner.Run("escribe hola","",CancellationToken.None))=="verified","A native stale precondition may refresh and replan");
  Check(writes==2&&applied==1,"Safe stale retry applies text only once, unlike an uncertain result");
+}
+{
+ using var queue=new VoiceToolQueue();int executions=0;
+ Task<string> Fail(CancellationToken ct){executions++;return Task.FromResult("{\"status\":\"controller_unavailable\",\"retryable\":false}");}
+ var first=await queue.Run("id-1",ct=>queue.RunTurn(10,Fail,ct),CancellationToken.None);
+ var retry=await queue.Run("id-2",ct=>queue.RunTurn(10,Fail,ct),CancellationToken.None);
+ Check(Status(first)=="controller_unavailable"&&Status(retry)=="already_processed"&&executions==1,"Different call IDs cannot retry a failed task within the same spoken turn");
+ await queue.Run("id-3",ct=>queue.RunTurn(11,Fail,ct),CancellationToken.None);Check(executions==2,"An explicit new spoken request may try again");
+}
+var ipcDir=Path.Combine(Path.GetTempPath(),"skilly-pipe-"+Guid.NewGuid());
+try{
+ using(var client=new AutomationClient(new(DiagnosticsDirectory:ipcDir))){
+ var unicode="Chromé 😀 · línea 1\nsegunda línea con \"comillas\"";
+ var reply=await client.Execute(new("list_windows",Text:unicode),CancellationToken.None);
+ Check(reply.Status=="observed"&&reply.Message==unicode,"Real child process exchanges UTF-8 JSON with emoji, accents and newline");
+ Check(client.IsConnected,"Readiness handshake verified for actual child PID and version");
+ var second=await client.Execute(new("list_windows",Text:"second request"),CancellationToken.None);Check(second.Message=="second request","Persistent pipe handles subsequent commands");client.Stop();Check(!client.IsConnected,"Stopping disposes the owned pipe/worker");
+ }
+ using(var client=new AutomationClient(new(DiagnosticsDirectory:ipcDir,ConfigureStart:s=>s.Environment["SKILLY_TEST_WORKER"]="bootstrap-crash"))){
+ string message="";try{await client.Execute(new("list_windows"),CancellationToken.None);}catch(ControllerUnavailableException e){message=e.Message;}
+ Check(message.Contains("73")&&message.Contains("synthetic-startup-failure")&&message.Contains("synthetic-stderr-before-ready"),"Startup exit code, stderr and bootstrap failure are retained instead of generic EOF");
+ Check(!client.IsConnected,"Crashing bootstrap leaves no connected worker");
+ }
+ using(var client=new AutomationClient(new(DiagnosticsDirectory:ipcDir,ConfigureStart:s=>s.Environment["SKILLY_TEST_WORKER"]="wrong-version"))){
+ bool rejected=false;try{await client.Execute(new("list_windows"),CancellationToken.None);}catch(ControllerUnavailableException e){rejected=e.Message.Contains("incompatible");}Check(rejected,"An incompatible helper cannot receive automation commands");
+ }
+ using(var client=new AutomationClient(new(DiagnosticsDirectory:ipcDir))){
+ string message="";try{await client.Execute(new("crash_read"),CancellationToken.None);}catch(ControllerUnavailableException e){message=e.Message;}
+ Check(message.Contains("37")&&message.Contains("synthetic-controller-crash"),"Read-side process death reports its real exit/diagnostic");
+ }
+ using(var client=new AutomationClient(new(CommandTimeout:TimeSpan.FromMilliseconds(200),DiagnosticsDirectory:ipcDir))){
+ var reply=await client.Execute(new("invoke_element"),CancellationToken.None);Check(reply.Status=="uncertain"&&!reply.Verified,"A mutation timeout is uncertain and cannot be auto-retried");Check(!client.IsConnected,"Timeout terminates just the automation worker");
+ var recovered=await client.Execute(new("list_windows"),CancellationToken.None);Check(recovered.Status=="observed","A later explicit request starts a clean worker");
+ }
+ using(var client=new AutomationClient(new(DiagnosticsDirectory:ipcDir))){
+ await client.Execute(new("list_windows"),CancellationToken.None);using var cancelled=new CancellationTokenSource(150);bool stopped=false;
+ try{await client.Execute(new("sleep_read"),cancelled.Token);}catch(OperationCanceledException){stopped=true;}
+ Check(stopped&&!client.IsConnected,"User cancellation unblocks a real pipe read and stops its child process");
+ }
+}finally{if(Directory.Exists(ipcDir))Directory.Delete(ipcDir,true);}
+{
+ using var queue=new VoiceToolQueue();int executions=0;
+ Task<string> Done(CancellationToken ct){executions++;return Task.FromResult("{\"status\":\"verified\",\"message\":\"Chrome estaba activo\"}");}
+ await queue.Run("one",ct=>queue.RunTurn(12,Done,ct,"abre Chrome"),CancellationToken.None);
+ var duplicate=await queue.Run("two",ct=>queue.RunTurn(12,Done,ct,"abre Chrome"),CancellationToken.None);
+ Check(Status(duplicate)=="already_processed"&&executions==1,"A repeated success is labelled as a previous result, not a fresh verification");
+ await queue.Run("corrected",ct=>queue.RunTurn(12,Done,ct,"abre Chrome y busca hola"),CancellationToken.None);
+ Check(executions==2,"A genuinely completed transcription is not confused with an earlier partial request");
 }
 Console.WriteLine($"{checks} comprobaciones correctas.");

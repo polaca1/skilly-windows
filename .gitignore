@@ -20,3 +20,6 @@ Skilly-diagnostico-*
 settings.json.tmp
 
 !downloads/SkillyWindows-v6-Windows-x64.zip
+
+!downloads/SkillyWindows-v6.1-Windows-x64.zip
+worker-failure-*.txt

@@ -1,4 +1,4 @@
-SKILLY WINDOWS v6 (0.6.0) · Windows 10 2004+ / Windows 11 x64
+SKILLY WINDOWS v6.1 (0.6.1) · Windows 10 2004+ / Windows 11 x64
 
 ABRIR SIN TERMINAL
 1. Extrae el ZIP y abre SkillyWindows.exe con doble clic. Es autónomo: no
@@ -18,6 +18,19 @@ ABRIR SIN TERMINAL
    durante la conexión. Parar todo detiene micrófono, voz, captura y acciones.
    Cerrar Skilly por completo o la X cierran la aplicación; no la dejan en
    segundo plano. Ocultar en bandeja la mantiene abierta de forma explícita.
+
+CORRECCIÓN DEL CONTROLADOR EN 0.6.1
+El auxiliar ahora se comunica por un canal local y no necesita una consola.
+Antes de empezar a hablar, pulsa Comprobar control de Windows. Debe mostrar
+Controlador de Windows listo y el número de ventanas detectadas. No utiliza API.
+La conversación también hace esta comprobación antes de conectar la voz.
+Si el auxiliar falla, se registra el error de arranque, stderr y código de salida.
+Exportar conversación incluye ese diagnóstico, en lugar de solo “respuesta vacía”.
+Los fallos no se reintentan automáticamente dentro del mismo turno hablado.
+Si falla la comprobación, exporta el registro; cambiar de modelo o clave no
+soluciona un proceso auxiliar que no ha arrancado.
+Pruebas con procesos y canales reales pasadas en Linux. El arranque del host
+gráfico y los proveedores de accesibilidad aún necesitan prueba en Windows.
 
 CEREBRO SEPARADO Y CONTROL POR NOMBRE
 Gemini Live escucha y habla; delega las tareas al cerebro y al controlador.
@@ -129,8 +142,8 @@ VALIDACIÓN
 Compilado con .NET 8 para win-x64 en Linux. Pruebas automáticas de política de
 modos, rechazo de coordenadas inválidas, selección/agotamiento de claves,
 clasificación de fallos y estructura Win64 de entrada del ratón.
-Esta versión 0.6 no se ha ejecutado en Windows ni conectado con claves reales
-de Gemini durante su desarrollo. Compilación y 125 comprobaciones correctas. No se ha
+Esta versión 0.6.1 no se ha ejecutado en Windows ni conectado con claves reales
+de Gemini durante su desarrollo. Compilación y 141 comprobaciones correctas. No se ha
 verificado captura GPU, micrófono, multi-DPI ni inyección de clics en hardware.
 Esta es una versión para probar; no una versión validada en equipos Windows.
 

@@ -2,11 +2,11 @@
 
 Asistente de voz para Windows 10/11, escrito en C# con .NET 8 y WPF, inspirado en [Skilly](https://github.com/tryskilly/skilly) y [Clicky](https://github.com/farzaa/clicky). Comparte pantalla con Gemini Live y puede señalar, mover el ratón o hacer un clic izquierdo según tu petición.
 
-**Versión preliminar:** compila para Windows x64 y pasa 125 comprobaciones de lógica. Esta versión 0.6 todavía no se ha ejecutado en Windows ni probado con una conversación real de Gemini. La captura GPU, audio, DPI y clics requieren validación en un equipo Windows.
+**Versión preliminar:** compila para Windows x64 y pasa 141 comprobaciones de lógica. Esta versión 0.6.1 todavía no se ha ejecutado en Windows ni probado con una conversación real de Gemini. La captura GPU, audio, DPI y clics requieren validación en un equipo Windows.
 
 ## Descargar y abrir, sin Terminal
 
-[Descargar SkillyWindows para Windows x64](https://github.com/polaca1/skilly-windows/raw/refs/heads/main/downloads/SkillyWindows-v6-Windows-x64.zip)
+[Descargar SkillyWindows para Windows x64](https://github.com/polaca1/skilly-windows/raw/refs/heads/main/downloads/SkillyWindows-v6.1-Windows-x64.zip)
 
 1. Extrae el ZIP y abre `SkillyWindows.exe`. Incluye .NET; no hace falta instalarlo. El ejecutable no tiene firma digital.
 2. En **Administrar claves y ajustes**, añade tus claves de Gemini API. En el selector **Clave de Gemini**, elige una principal o **Automática**; si falla, intentará otra.
@@ -15,6 +15,25 @@ Asistente de voz para Windows 10/11, escrito en C# con .NET 8 y WPF, inspirado e
 5. **Ctrl+Alt+Esc** detiene la sesión y el control. Usa **Parar todo** para detener voz, captura y acciones conservando la ventana y el registro. **Cerrar Skilly por completo** y la X cierran la aplicación y su bandeja. **Ocultar en bandeja** es la opción para mantenerla abierta.
 
 Requiere Windows 10 versión 2004 o posterior, o Windows 11, en x64.
+
+## Corrección de arranque en 0.6.1
+
+El proceso auxiliar de 0.6 utilizaba `Console.InputEncoding`/`OutputEncoding` y entrada/salida de consola desde el ejecutable WPF. Cambiar la página de códigos de una consola inexistente puede fallar en Windows; además, el cliente descartaba stderr y mezclaba el fin del canal con una respuesta demasiado grande. Eso ocultaba los fallos anteriores a cualquier decisión del cerebro.
+
+- La comunicación ahora usa un **canal local con nombre**, UTF-8 explícito y ninguna dependencia de consola. El auxiliar debe identificar su PID, versión y protocolo antes de recibir órdenes.
+- Antes de conectar la voz se comprueba que el auxiliar pueda leer las ventanas. **Comprobar control de Windows**, en la tarjeta del cerebro, hace la misma prueba sin usar claves ni consumir cuota.
+- Los cierres inesperados conservan código de salida, stderr y archivo de fallo de arranque en el registro local. Un EOF y una respuesta demasiado grande tienen mensajes distintos.
+- Una función reenviada con otro identificador en el mismo turno no repite la acción. Los resultados reutilizados se marcan como anteriores, y los fallos se devuelven con `retryable=false`.
+- Si un comando que podía cambiar Windows pierde la respuesta, se marca **incierto**, sin repetirlo automáticamente.
+
+Las pruebas incluyen procesos hijos y canales reales, Unicode, fallo antes de conectar, versión incompatible, cierre inesperado, límite de espera y cancelación. Se ejecutaron en Linux; todavía hace falta probar esta versión del host gráfico y UI Automation en Windows. Compilar no demuestra que todos los proveedores de accesibilidad funcionen.
+
+### Prueba de la corrección
+
+1. Cierra la versión anterior desde la bandeja y abre el nuevo `.exe`. Debe decir **Skilly 0.6.1**.
+2. Pulsa **Comprobar control de Windows**. Debe mostrar «Controlador de Windows listo» y el número de ventanas detectadas.
+3. Inicia una sesión y pide «Abre Chrome».
+4. Si el primer paso falla, exporta el registro: ahora incluirá el diagnóstico del auxiliar. Cambiar de modelo o de clave no corrige un fallo de este canal.
 
 ## Arquitectura nueva en 0.6
 
@@ -32,11 +51,11 @@ La tarea usa hasta siete decisiones y un límite de tiempo de 100 segundos. Las 
 
 Según la [tarifa oficial consultada](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-hydrogen), Hydrogen dispone de nivel gratuito con límites. Depende de la región, el proyecto, su nivel de facturación y la cuota disponible: una clave creada gratis no garantiza uso gratuito en un proyecto de pago. Carbon y Neon requieren facturación. No hay cambio automático a un modelo de pago cuando Hydrogen agota cuota. Cada decisión compleja añade una llamada de razonamiento, además de la sesión Live.
 
-No se ha medido una mejora comparativa de los modelos en esta aplicación ni se ha probado esta versión en Windows con claves reales. Las 125 comprobaciones usan casos simulados de control y HTTP; no sustituyen la prueba real de UI Automation, voz y visión en Windows.
+No se ha medido una mejora comparativa de los modelos en esta aplicación ni se ha probado esta versión en Windows con claves reales. Las 141 comprobaciones incluyen decisiones/HTTP simulados y procesos reales para el canal; no sustituyen la prueba real de UI Automation, voz y visión en Windows.
 
 ### Primera prueba recomendada
 
-1. Cierra la versión anterior desde la bandeja y abre el ejecutable nuevo.
+1. Cierra la versión anterior desde la bandeja y abre el ejecutable nuevo (0.6.1).
 2. Añade/selecciona tus claves, deja Hydrogen como cerebro y elige monitor.
 3. Inicia la sesión con Chrome y Steam abiertos y di «ve a Chrome». El registro **Resultado** debe indicar que Windows confirmó `chrome.exe` en primer plano. Si Windows no permite el cambio, se informa del fallo.
 4. Prueba «en Chrome pulsa [etiqueta visible]» y una escritura en un campo normal. No uses campos de contraseña para la prueba.

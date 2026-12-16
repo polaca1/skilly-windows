@@ -4,7 +4,7 @@ using System.Text.Json;
 using NAudio.Wave;
 namespace SkillyWindows;
 internal sealed class Live : IDisposable {
- readonly object userTextGate=new();readonly StringBuilder userText=new();bool newUtterance=true;
+ readonly object userTextGate=new();readonly StringBuilder userText=new();bool newUtterance=true;long userRevision;
  public string LastUserRequest{get{lock(userTextGate)return userText.ToString();}}
  VoiceToolQueue? toolQueue;CancellationTokenSource? connectionCancel;
  readonly Settings settings; readonly SemaphoreSlim sendLock=new(1); CancellationTokenSource? cancel;
@@ -50,7 +50,7 @@ internal sealed class Live : IDisposable {
  async Task Loop(int index,VoiceToolQueue queue,CancellationToken connection,int epoch){try{while(!stopping){var root=await Receive(connection);if(root.TryGetProperty("error",out var error))throw new Exception(error.ToString());
  if(root.TryGetProperty("serverContent",out var content)){
  foreach(var part in LiveTranscriptions.Read(content)){
- if(part.Role=="Tú")lock(userTextGate){if(newUtterance){userText.Clear();newUtterance=false;}userText.Append(part.Text);if(part.Finished)newUtterance=true;}
+ if(part.Role=="Tú")lock(userTextGate){if(newUtterance){userText.Clear();userRevision++;newUtterance=false;}userText.Append(part.Text);if(part.Finished)newUtterance=true;}
  Transcript?.Invoke(part.Role,part.Text,part.Finished);
  }
  if(content.TryGetProperty("turnComplete",out var complete)&&complete.ValueKind==JsonValueKind.True)TurnFinished?.Invoke();
@@ -71,7 +71,11 @@ internal sealed class Live : IDisposable {
  string id=call.GetProperty("id").GetString()??"";string name=call.GetProperty("name").GetString()??"";var args=call.GetProperty("args").Clone();Diagnostic?.Invoke("Función solicitada",Clean(call.GetRawText()));
  string result;
  try{result=await queue.Run(id,async ct=>{
- if(name=="perform_task")userRequest=await StableUserRequest(ct);
+ if(name=="perform_task"){
+ var input=await StableUserRequest(ct);userRequest=input.Text;
+ if(string.IsNullOrWhiteSpace(userRequest))return Tool==null?"Herramienta no disponible":await Tool(name,args,ct,userRequest);
+ return await queue.RunTurn(input.Revision,token=>Tool==null?Task.FromResult("Herramienta no disponible"):Tool(name,args,token,userRequest),ct,userRequest);
+ }
  return Tool==null?"Herramienta no disponible":await Tool(name,args,ct,userRequest);
  },connection);}
  catch(OperationCanceledException){Diagnostic?.Invoke("Función cancelada",id);return;}
@@ -82,10 +86,10 @@ internal sealed class Live : IDisposable {
  }catch(Exception e){if(!stopping&&!connection.IsCancellationRequested)Diagnostic?.Invoke("Error de función",Clean(e.Message));}
  }
 
- async Task<string> StableUserRequest(CancellationToken ct){
+ async Task<(long Revision,string Text)> StableUserRequest(CancellationToken ct){
  string previous=LastUserRequest;int stable=0;
- for(int i=0;i<8;i++){await Task.Delay(80,ct);string current=LastUserRequest;if(current.Length>0&&current==previous){if(++stable>=2)return current;}else stable=0;previous=current;}
- return previous;
+ for(int i=0;i<8;i++){await Task.Delay(80,ct);string current=LastUserRequest;if(current.Length>0&&current==previous){if(++stable>=2){lock(userTextGate)return(userRevision,userText.ToString());}}else stable=0;previous=current;}
+ lock(userTextGate)return(userRevision,userText.ToString());
  }
 
  async Task<JsonElement> Receive(CancellationToken? token=null){using var stream=new System.IO.MemoryStream();var b=new byte[32768];WebSocketReceiveResult r;do{r=await socket!.ReceiveAsync(new ArraySegment<byte>(b),token??cancel!.Token);if(r.MessageType==WebSocketMessageType.Close)throw new Exception($"Gemini cerró la conexión: {(int?)socket.CloseStatus} {socket.CloseStatusDescription}");stream.Write(b,0,r.Count);if(stream.Length>16000000)throw new Exception("Respuesta demasiado grande");}while(!r.EndOfMessage);using var doc=JsonDocument.Parse(stream.ToArray());return doc.RootElement.Clone();}

@@ -10,14 +10,6 @@ internal sealed class AutomationWorker {
  readonly Dictionary<string,AutomationElement> windows=[];readonly Dictionary<string,AutomationElement> elements=[];
  DesktopObservation? last;
  public AutomationWorker(int parent){this.parent=parent;}
- public static void Run(int parent){
- Console.InputEncoding=System.Text.Encoding.UTF8;Console.OutputEncoding=new System.Text.UTF8Encoding(false);var worker=new AutomationWorker(parent);
- string? line;while((line=Console.ReadLine())!=null){AutomationReply reply;
- try{if(line.Length>64000)throw new ArgumentException("Petición demasiado grande");var command=JsonSerializer.Deserialize<AutomationCommand>(line,AgentJson.Options)??throw new ArgumentException("Petición vacía");reply=worker.Execute(command);}
- catch(Exception e){reply=new("error",e.Message,false);}
- Console.WriteLine(JsonSerializer.Serialize(reply,AgentJson.Options));Console.Out.Flush();
- }
- }
  static Box Bounds(System.Windows.Rect r)=>r.IsEmpty?new(0,0,0,0):new(r.X,r.Y,r.Width,r.Height);
  static string ProcessName(int pid){try{using var p=Process.GetProcessById(pid);return p.ProcessName;}catch{return "";}}
  static string Clip(string? text,int max=200)=>string.IsNullOrEmpty(text)?"":text.Length<=max?text:text[..max];
@@ -60,7 +52,7 @@ internal sealed class AutomationWorker {
  Native.BringForeground(handle);try{root.SetFocus();}catch(InvalidOperationException){}
  for(int i=0;i<8;i++){if(Native.GetForegroundWindow()==handle)return true;Thread.Sleep(60);}return false;
  }
- AutomationReply Execute(AutomationCommand command){
+ public AutomationReply Execute(AutomationCommand command){
  if(command.Operation=="list_windows")return new("observed","Ventanas y procesos leídos",true,ObserveWindows(command.WindowId));
  if(command.Operation=="observe")return new("observed","Estado de Windows leído",true,Observe(command.WindowId));
  if(command.Operation=="open_app")return OpenApp(command.Text??"");

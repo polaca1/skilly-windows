@@ -65,10 +65,11 @@ internal sealed class AgentRunner : IDisposable {
  }
  return Result("needs_user","He alcanzado el límite de pasos de esta tarea. Revisa el resultado y dime cómo continuar; no seguiré haciendo clics sin límite.");
  }catch(OperationCanceledException){desktop.Stop();return Result("cancelled","Tarea cancelada o tiempo de espera agotado. No se enviarán más acciones");}
+ catch(ControllerUnavailableException e){Diagnostic?.Invoke("Error del controlador",e.ToString());return Result("controller_unavailable",e.Message);}
  catch(Exception e){Diagnostic?.Invoke("Error del cerebro",e.ToString());return Result("error",e.Message);}
  finally{lock(sync)active=null;gate.Release();}
  }
  void Remember(string request,string result){memory.Add($"Usuario: {request}\nResultado comprobado: {result}");while(memory.Count>10)memory.RemoveAt(0);}
- static string Result(string status,string message,DesktopObservation? state=null)=>JsonSerializer.Serialize(new{status,message,foregroundProcess=state?.ForegroundProcess,foregroundWindow=state?.ForegroundTitle},AgentJson.Options);
+ static string Result(string status,string message,DesktopObservation? state=null)=>JsonSerializer.Serialize(new{status,message,retryable=false,foregroundProcess=state?.ForegroundProcess,foregroundWindow=state?.ForegroundTitle},AgentJson.Options);
  public void Dispose(){CancelCurrent();desktop.Stop();}
 }
